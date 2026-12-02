@@ -8,14 +8,16 @@ import logging
 import struct
 import sys
 import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import BinaryIO, Callable
 
-from . import snapshots
+from . import championship, setup_presets, snapshots
 from .engineer import setup_advisor
 from .engineer.rules import Engineer
 from .state import RaceState
 from .storage import Store
+from .tts import Voice
 from .udp.packets import UnsupportedFormat, parse_packet
 from .webserver import WebServer, WebSocket, WebSocketClosed
 
@@ -75,8 +77,13 @@ async def replay(hub: "Hub", path: Path, speed: float = 1.0) -> None:
 class Hub:
     """Owns the state and pushes it to every connected browser."""
 
-    def __init__(self, store: Store | None = None, recorder: Recorder | None = None):
+    def __init__(self, store: Store | None = None, recorder: Recorder | None = None, voice: Voice | None = None):
         self.state = RaceState(store)
+        self.voice = voice or Voice()
+        # Radio calls go out one by one in order; the PC voice turns each into audio on the way
+        self._radio_queue: asyncio.Queue[dict] = asyncio.Queue()
+        self._audio: OrderedDict[str, bytes] = OrderedDict()
+        self._audio_seq = 0
         self.clients: set[WebSocket] = set()
         self.engineer = Engineer(self.state, self._on_radio)
         self.recorder = recorder
@@ -104,11 +111,29 @@ class Hub:
 
     def _on_radio(self, msg: dict) -> None:
         log.info("RADIO  %s", msg["text"])
-        self._spawn(self.broadcast("radio", msg))
+        self._radio_queue.put_nowait(msg)
 
-    def _spawn(self, coro) -> None:
-        task = asyncio.get_running_loop().create_task(coro)
-        task.add_done_callback(lambda t: t.exception())  # surface nothing, just mark as retrieved
+    async def _radio_loop(self) -> None:
+        loop = asyncio.get_running_loop()
+        while True:
+            msg = await self._radio_queue.get()
+            try:
+                if self.voice.available and self.clients and "audio" not in msg:
+                    wav = await loop.run_in_executor(None, self.voice.synth, msg["say"])
+                    if wav:
+                        self._audio_seq += 1
+                        name = f"{self._audio_seq}.wav"
+                        self._audio[name] = wav
+                        while len(self._audio) > 40:
+                            self._audio.popitem(last=False)
+                        msg["audio"] = f"/audio/{name}"
+                await self.broadcast("radio", msg)
+            except Exception:
+                log.exception("Chyba při odesílání hlášky")
+
+    def audio(self, name: str) -> tuple[bytes, str] | None:
+        wav = self._audio.get(name)
+        return (wav, "audio/wav") if wav else None
 
     async def broadcast(self, kind: str, data) -> None:
         if not self.clients:
@@ -157,6 +182,7 @@ class Hub:
             asyncio.create_task(self._every(FAST_HZ, self._fast_tick)),
             asyncio.create_task(self._every(SLOW_HZ, self._slow_tick)),
             asyncio.create_task(self._every(ENGINEER_HZ, self._engineer_tick)),
+            asyncio.create_task(self._radio_loop()),
         ]
         loop = asyncio.get_running_loop()
         protocol = TelemetryProtocol(self)
@@ -179,7 +205,7 @@ class Hub:
         try:
             await ws.send_json({"t": "hello", "d": {
                 "radio": list(self.engineer.history)[-60:], "verbosity": self.engineer.verbosity,
-                "issues": setup_advisor.catalog(),
+                "issues": setup_advisor.catalog(), "tts": self.voice.status(),
             }})
             await ws.send_json({"t": "outline", "d": snapshots.outline(self.state)})
         except WebSocketClosed:
@@ -213,6 +239,20 @@ class Hub:
             await ws.send_json({"t": "setupInfo", "d": snapshots.setup_info(self.state)})
         elif kind == "setup" and isinstance(cmd.get("issue"), str):
             await ws.send_json({"t": "advice", "d": setup_advisor.advise(self.state.setup, cmd["issue"])})
+        elif kind == "champ":
+            await ws.send_json({"t": "champ", "d": championship.standings(self.state)})
+        elif kind == "champ_base" and isinstance(cmd.get("base"), dict) and len(cmd["base"]) <= 40:
+            championship.set_base(self.state, cmd["base"])
+            await ws.send_json({"t": "champ", "d": championship.standings(self.state)})
+        elif kind == "track_setup" and isinstance(cmd.get("track"), int):
+            await ws.send_json({"t": "trackSetup", "d": setup_presets.for_track(self.state, cmd["track"])})
+        elif kind == "tts":
+            if isinstance(cmd.get("voice"), str):
+                await asyncio.get_running_loop().run_in_executor(None, self.voice.set_voice, cmd["voice"][:100])
+            for key, lo, hi in (("rate", 0.6, 2.0), ("pitch", 0.5, 1.5)):
+                if isinstance(cmd.get(key), (int, float)):
+                    setattr(self.voice, key, min(hi, max(lo, float(cmd[key]))))
+            await self.broadcast("tts", self.voice.status())
         elif kind == "verbosity" and cmd.get("v") in (1, 2, 3):
             self.engineer.verbosity = cmd["v"]
             await self.broadcast("verbosity", cmd["v"])
@@ -220,14 +260,15 @@ class Hub:
 
 async def serve(http_host: str = "0.0.0.0", http_port: int = 8080, udp_host: str = "0.0.0.0",
                 udp_port: int = 20777, forward: tuple[str, int] | None = None, store: Store | None = None,
-                record_dir: Path | None = None, replay_file: Path | None = None, replay_speed: float = 1.0) -> None:
+                record_dir: Path | None = None, replay_file: Path | None = None, replay_speed: float = 1.0,
+                voice: Voice | None = None) -> None:
     """Runs until cancelled (Ctrl+C)."""
     recorder = Recorder(record_dir) if record_dir else None
     if recorder:
         log.info("Nahrávám telemetrii do %s", recorder.path)
-    hub = Hub(store, recorder)
+    hub = Hub(store, recorder, voice)
     stop = await hub.start(udp_host, udp_port, forward)
-    server = await WebServer(FRONTEND_DIR, hub.ws_handler).start(http_host, http_port)
+    server = await WebServer(FRONTEND_DIR, hub.ws_handler, {"/audio/": hub.audio}).start(http_host, http_port)
     replaying = asyncio.create_task(replay(hub, replay_file, replay_speed)) if replay_file else None
     try:
         async with server:

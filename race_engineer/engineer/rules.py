@@ -11,7 +11,7 @@ import logging
 import time
 from typing import Callable
 
-from .. import analysis, strategy
+from .. import analysis, simulation, strategy
 from ..state import TRACE_BUCKET_M, Car, RaceState
 from ..udp import constants as C
 from .engine import CHATTY, CRITICAL, NORMAL, Radio, fmt_gap, fmt_lap, fmt_num, plural
@@ -332,6 +332,10 @@ class Engineer(Radio):
         text = self.pick("finish", text)
         if moved >= 3:
             text += f" Ze startu z P{grid} jsi získal {plural(moved, 'místo', 'místa', 'míst')}!"
+        from .. import championship
+        summary = championship.player_summary(self.state)
+        if summary:
+            text += " " + summary
         self.say("finish", text, CRITICAL, "info", 60)
 
     def _game_RCWN(self, ev: dict) -> None:
@@ -510,18 +514,52 @@ class Engineer(Radio):
 
     # ------------------------------------------------------------------ pit stops
 
+    @staticmethod
+    def _rejoin_text(rejoin: dict | None) -> str:
+        """' Vyjedeš na P7 za Hamiltonem…' – names stay in the nominative, so it reads 'P7, Hamilton před tebou 1,3'."""
+        if not rejoin:
+            return ""
+        text = f" Vyjedeš kolem P{rejoin['pos']}"
+        if rejoin.get("ahead"):
+            text += f", {rejoin['ahead']['name']} bude {fmt_gap(rejoin['ahead']['gap'] * 1000, False)} před tebou"
+        return text + "."
+
+    def _check_plan_change(self, plan: dict) -> None:
+        """Tell the driver when the fastest strategy changes (rain, degradation worse than expected, ...)."""
+        sim = plan.get("sim")
+        me = self.state.player
+        if not sim or me.lap.get("lap_num", 0) < 3:
+            return
+        best = sim["best"]
+        signature = tuple(s["short"] for s in best["stops"])
+        if self._changed("plan_pits", me.lap.get("num_pit_stops", 0)) is not _SAME:
+            self.mem["plan_sig"] = signature  # our own stop changes the plan: nothing to announce
+            return
+        prev = self._changed("plan_sig", signature)
+        if prev is _SAME or prev is _UNSET:
+            return
+        if not best["stops"]:
+            text = "Změna plánu: podle dat to dojedeme bez další zastávky."
+        else:
+            stops = ", ".join(f"kolo {st['lap']} na {_ON_TYRES.get(st['name'], st['name'])}" for st in best["stops"])
+            count = "jedna zastávka" if len(best["stops"]) == 1 else "dvě zastávky"
+            text = f"Změna plánu: teď vychází {count}, {stops}."
+        self.say("plan", text, NORMAL, "strategy", 90)
+
     def _check_pit_call(self) -> None:
         s, me = self.state, self.state.player
         if not self._racing() or not s.track_length:
             return
         plan = strategy.compute(s)
+        self._check_plan_change(plan)
         if not plan.get("pitNeeded") or plan.get("pitLap") is None:
             return
         lap, frac = me.lap["lap_num"], me.lap["lap_distance"] / s.track_length
         tyre = f" Nasadíme {plan['nextCompound']['name']}." if plan.get("nextCompound") else ""
         if lap == plan["pitLap"] - 1 and frac > 0.5 and self._once(("box_next", lap)):
-            self.say("box", [f"Box příští kolo, příští kolo box.{tyre}",
-                             f"Připrav se, příští kolo jdeme do boxů.{tyre}"], NORMAL, "strategy", 20)
+            rejoin = self._rejoin_text(plan.get("rejoin"))
+            self.say("box", [f"Box příští kolo, příští kolo box.{tyre}{rejoin}",
+                             f"Připrav se, příští kolo jdeme do boxů.{tyre}{rejoin}"], NORMAL, "strategy", 20)
         elif lap == plan["pitLap"] and 0.55 < frac < 0.97 and self._once(("box_now", lap)):
             self.say("box", f"Box, box. Tohle kolo box.{tyre}", CRITICAL, "strategy", 20)
 
@@ -559,14 +597,27 @@ class Engineer(Radio):
 
     def _sc_deployed(self, kind: int) -> None:
         if kind == 1:
-            text = "Safety car, safety car. Zpomal a drž deltu."
-            plan = strategy.compute(self.state)
-            if self.state.is_race and (plan.get("pitNeeded") or plan.get("wearNow", 0) > 35):
-                text += " Zastávka je teď levná, zvažujeme box."
-            self.say("sc_deploy", text, CRITICAL, "flag", 20)
+            self.say("sc_deploy", "Safety car, safety car. Zpomal a drž deltu.", CRITICAL, "flag", 20)
         elif kind == 2:
             self.say("vsc_deploy", ["Virtuální safety car, VSC. Drž se nad deltou.",
-                                   "VSC, VSC. Zpomal a hlídej deltu na displeji."], CRITICAL, "flag", 20)
+                                    "VSC, VSC. Zpomal a hlídej deltu na displeji."], CRITICAL, "flag", 20)
+        if kind in (1, 2) and self.state.is_race:
+            self.later(1.5, lambda: self._sc_pit_opportunity(kind))
+
+    def _sc_pit_opportunity(self, kind: int) -> None:
+        """Under SC/VSC a stop costs about half: if the simulator now wants to stop this lap, call it."""
+        s, me = self.state, self.state.player
+        if not me.on_track or me.lap.get("pit_status"):
+            return
+        sim = simulation.simulate(s, strategy.PIT_LOSS_SC_S)
+        if not sim or not sim["best"]["stops"]:
+            return
+        stop = sim["best"]["stops"][0]
+        if stop["lap"] != me.lap["lap_num"]:
+            return
+        name = "safety caru" if kind == 1 else "VSC"
+        self.say("sc_box", f"Využijeme {name}! Box, box, tohle kolo. Nasadíme {stop['name']}."
+                 + self._rejoin_text(sim["rejoin"]), CRITICAL, "strategy", 60)
 
     def _green(self) -> None:
         self.say("green", ["Zelená, zelená! Jedeme!", "Zelená vlajka, závodíme!", "Restart, zelená! Dej tomu všechno!"],
@@ -785,6 +836,20 @@ class Engineer(Radio):
         if not s.is_race:
             return "Zastávky řešíme až v závodě. Teď se soustřeď na čisté kolo."
         plan = strategy.compute(s)
+        sim = plan.get("sim")
+        if sim:
+            best = sim["best"]
+            if best["stops"]:
+                stops = " a ".join(f"v {st['lap']}. kole na {_ON_TYRES.get(st['name'], st['name'])}" for st in best["stops"])
+                text = f"Nejrychlejší je zastávka {stops}, v cíli tak kolem P{best['finishPos']}."
+            else:
+                text = f"Nejrychlejší je dojet to bez zastávky, v cíli kolem P{best['finishPos']}."
+            if len(sim["options"]) > 1:
+                alt = sim["options"][1]
+                text += f" Druhá nejlepší varianta je o {fmt_gap(alt['delta'] * 1000)} pomalejší."
+            if best["stops"] and sim.get("rejoin"):
+                text += " Kdybys šel do boxů teď:" + self._rejoin_text(sim["rejoin"])
+            return text
         if plan.get("pitNeeded"):
             text = f"Plán je zastávka v {plan['pitLap']}. kole."
             if plan.get("nextCompound"):

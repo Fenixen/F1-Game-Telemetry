@@ -37,8 +37,39 @@ class Store:
     """root=None keeps everything in memory only (tests, read-only folders)."""
 
     def __init__(self, root: Path | None):
+        self.base = root
         self.root = root / "tracks" if root else None
         self._cache: dict[int, dict] = {}
+        self._docs: dict[str, dict] = {}
+
+    # ---------------------------------------------------------------- generic documents (seasons, ...)
+
+    def doc(self, name: str) -> dict:
+        """A JSON document by name, e.g. 'seasons/123'. Created empty when missing."""
+        if name in self._docs:
+            return self._docs[name]
+        data: dict = {}
+        path = self.base / f"{name}.json" if self.base else None
+        if path and path.is_file():
+            try:
+                loaded = json.loads(path.read_text("utf-8"))
+                data = loaded if isinstance(loaded, dict) else {}
+            except (OSError, ValueError):
+                log.warning("Soubor %s je poškozený, začínám od nuly.", path)
+        self._docs[name] = data
+        return data
+
+    def save_doc(self, name: str) -> None:
+        if not self.base or name not in self._docs:
+            return
+        path = self.base / f"{name}.json"
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self._docs[name], ensure_ascii=False, separators=(",", ":")), "utf-8")
+            tmp.replace(path)
+        except OSError as exc:
+            log.warning("Nepodařilo se uložit %s: %s", name, exc)
 
     def _path(self, track_id: int) -> Path | None:
         return self.root / f"{int(track_id)}.json" if self.root else None

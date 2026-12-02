@@ -7,6 +7,7 @@ function mount(host) {
   host.innerHTML = `<div class="grid two">
     <div class="card span2"><h3>Plán</h3><div class="plan" id="s-plan">—</div>
       <div style="margin-top:12px"><div class="label" style="margin-bottom:6px">Stinty</div><div class="stints" id="s-stints"></div></div></div>
+    <div class="card span2"><h3>Simulátor strategie <span class="dim" id="s-simmeta"></span></h3><div id="s-sim"></div></div>
     <div class="card"><h3>Pneumatiky a palivo</h3><div id="s-kv"></div></div>
     <div class="card"><h3>Sady pneumatik</h3><div class="sets" id="s-sets"></div></div>
     <div class="card span2"><h3>Opotřebení pneumatik po kolech
@@ -33,9 +34,37 @@ function planText(s) {
   return `Zastávka v <b>${st.pitLap}. kole</b>${tyre} <span class="muted">(${why})</span>.${rejoin}`;
 }
 
+function simCard(s) {
+  const sim = s.strategy.sim;
+  if (!s.session.isRace) {
+    el.simmeta.textContent = "";
+    return '<p class="muted">Simulátor běží v závodě.</p>';
+  }
+  if (!sim) {
+    el.simmeta.textContent = "";
+    return '<p class="muted">Simulátor potřebuje aspoň jedno dokončené kolo s časem.</p>';
+  }
+  el.simmeta.textContent = `tempo ${sim.basePace.toFixed(2)} s · degradace ${sim.deg.toFixed(3)} s/kolo · gumy ${sim.wearRate.toFixed(1)} %/kolo${
+    sim.measured ? " · změřeno" : " · zatím odhad"}`;
+  const badge = (st) => `<span class="tyre-badge" style="color:${esc(st.color)}"><span>${esc(st.short)}</span></span>`;
+  const rows = sim.options.map((o, i) => `<tr class="${i === 0 ? "best" : ""}">
+    <td class="l">${o.stops.length ? o.stops.map((st) => `<span class="stop">kolo <b>${st.lap}</b> ${badge(st)}</span>`).join('<span class="dim"> → </span>') : "<b>Bez zastávky</b>"}</td>
+    <td>${i === 0 ? '<span class="pill on">nejrychlejší</span>' : `<b class="red">+${o.delta.toFixed(1)} s</b>`}</td>
+    <td><b>P${o.finishPos}</b></td><td class="${o.endWear > 70 ? "red" : ""}">${o.endWear.toFixed(0)} %</td></tr>`).join("");
+  const r = sim.rejoin;
+  const rejoin = r ? `<div class="rejoin"><div class="label">Kdybys šel do boxů teď</div>
+      <div class="rejoin-row"><b class="rejoin-pos">P${r.pos}</b>
+      <span>${r.ahead ? `za <b>${esc(r.ahead.name)}</b> o <b>${r.ahead.gap.toFixed(1)} s</b>` : "před všemi"}${
+        r.behind ? `<br>před <b>${esc(r.behind.name)}</b> o <b>${r.behind.gap.toFixed(1)} s</b>` : ""}</span></div>
+      <p class="muted" style="font-size:.85rem">Na mapě je místo výjezdu vyznačené žlutým kroužkem BOX.</p></div>` : "";
+  return `<div class="sim-wrap"><table class="sim"><thead><tr><th class="l">Varianta</th><th>Ztráta</th><th>Cíl</th><th>Gumy v cíli</th></tr></thead>
+    <tbody>${rows}</tbody></table>${rejoin}</div>`;
+}
+
 function slow(s) {
   const st = s.strategy, p = s.player;
   el.plan.innerHTML = planText(s);
+  el.sim.innerHTML = simCard(s);
   const total = Math.max(s.session.totalLaps, p.lap, 1);
   el.stints.innerHTML = st.stints.map((x) =>
     `<div style="background:${esc(x.color)};flex:${Math.max(1, x.to - x.from + 1)}">${esc(x.short)} ${x.from}–${x.to}</div>`).join("") +

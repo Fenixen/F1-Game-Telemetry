@@ -1,10 +1,13 @@
 // Setup engineer: recommendations from telemetry, your setup library per track, manual complaints.
 import { esc, fmtLap } from "../util.js";
 
-let el = {}, timer = 0;
+let el = {}, timer = 0, trackId = null, storeRef = null;
 
 function mount(host, store) {
+  storeRef = store;
   host.innerHTML = `<div class="grid two">
+    <div class="card span2"><h3>Setup pro okruh <select id="su-track" class="track-select"></select></h3>
+      <div id="su-trackbody"><span class="muted">Načítám…</span></div></div>
     <div class="card span2"><h3>Doporučení z telemetrie <span class="dim" id="su-reclaps"></span></h3>
       <div id="su-rec"><span class="muted">Načítám…</span></div></div>
     <div class="card span2"><h3>Tvoje setupy na téhle trati <span class="dim">seřazené podle nejlepšího kola</span></h3>
@@ -24,6 +27,8 @@ function mount(host, store) {
     for (const b of el.issues.children) b.classList.toggle("on", b.dataset.issue === issue);
     store.send({ t: "setup", issue });
   });
+  el.track.onchange = () => { trackId = Number(el.track.value); store.send({ t: "track_setup", track: trackId }); };
+  store.send({ t: "track_setup", track: trackId ?? store.slow?.session?.trackId ?? currentTrack(store) });
   const poll = () => store.send({ t: "setup_info" });
   poll();
   timer = setInterval(poll, 3000);
@@ -32,6 +37,40 @@ function mount(host, store) {
 }
 
 function hide() { clearInterval(timer); }
+
+function currentTrack(store) {
+  return store.trackSetup?.current ?? 11;
+}
+
+const setupGroups = (view) => view.map((g) => `<div class="label" style="margin:10px 0 4px">${esc(g.group)}</div>
+  ${g.items.map((i) => `<div class="kv"><span>${esc(i.label)}</span><b>${esc(i.value)}</b></div>`).join("")}`).join("");
+
+function trackSetup(data) {
+  if (!el.track?.isConnected) return;
+  if (trackId === null && data.current !== null && data.current !== undefined && data.current !== data.id) {
+    trackId = data.current;  // first open during a session: jump to the track you are on
+    storeRef.send({ t: "track_setup", track: trackId });
+  }
+  trackId = trackId ?? data.id;
+  el.track.innerHTML = data.tracks.map((t) => `<option value="${t.id}" ${t.id === data.id ? "selected" : ""}>${
+    esc(t.name)}${t.best_ms ? ` · ${fmtLap(t.best_ms)}` : ""}${t.id === data.current ? " (teď)" : ""}</option>`).join("");
+  const best = data.best;
+  el.trackbody.innerHTML = `
+    <p class="track-char">${esc(data.character)}</p>
+    <div class="pills" style="margin-bottom:12px">${data.tags.map((t) => `<span class="pill">${esc(t)}</span>`).join("")}</div>
+    <div class="grid two track-setups">
+      <div class="rec ${best ? "top" : ""}"><div class="rec-title">${best
+        ? `Tvůj nejrychlejší setup · ${fmtLap(best.best_ms)}` : "Tvůj nejrychlejší setup"}</div>
+        ${best ? `<p class="muted">${best.laps} kol · ${esc(best.date)}. Ověřený tvými časy – tohle je nejlepší start.</p>
+          ${setupGroups(best.view)}` : '<p class="muted">Na téhle trati zatím nemáš uložené kolo. Odjeď platné kolo a setup se uloží sám.</p>'}
+      </div>
+      <div class="rec"><div class="rec-title">Výchozí setup podle charakteru trati</div>
+        <p class="muted">Spočítaný z profilu okruhu (přítlak, obrubníky, trakce, brzdění). Dobrý start, ne zaručené optimum –
+          dolaď ho podle doporučení z telemetrie níž.</p>
+        ${setupGroups(data.baseline)}
+      </div>
+    </div>`;
+}
 
 const changeRows = (changes) => changes.map((c) => `
   <div class="change"><span>${esc(c.label)}</span>
@@ -85,6 +124,6 @@ function advice(a) {
 }
 
 export default {
-  id: "setup", title: "Setup", mount, hide, setupInfo, advice,
+  id: "setup", title: "Setup", mount, hide, setupInfo, advice, trackSetup, always: true, wide: true,
   icon: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
 };

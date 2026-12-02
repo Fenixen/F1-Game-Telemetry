@@ -1,6 +1,7 @@
 """Race strategy maths: tyre life projection, pit window, fuel and rejoin estimate."""
 from __future__ import annotations
 
+from . import simulation
 from .state import RaceState
 from .udp import constants as C
 
@@ -29,6 +30,7 @@ def compute(state: RaceState) -> dict:
         "pitLoss": PIT_LOSS_SC_S if sc_active else PIT_LOSS_GREEN_S,
         "wearAtFinish": None, "lapsToCliff": None, "pitNeeded": False, "pitLap": None,
         "rejoinPos": None, "nextCompound": None, "twoCompoundsDone": None, "stints": _stints(state),
+        "sim": None, "rejoin": None,
     }
     if not state.is_race:
         return out
@@ -55,6 +57,21 @@ def compute(state: RaceState) -> dict:
         out["pitLap"] = int(max(lap, min(target, session.get("total_laps", lap) - 1)))
         out["nextCompound"] = _next_compound(state, laps_left - max(0, out["pitLap"] - lap))
     out["rejoinPos"] = _rejoin_position(state, out["pitLoss"])
+
+    # The simulator, when it has enough data, overrides the rule of thumb above with the fastest legal plan
+    sim = simulation.simulate(state, out["pitLoss"])
+    if sim:
+        out["sim"], out["rejoin"] = sim, sim["rejoin"]
+        best = sim["best"]
+        out["pitNeeded"] = bool(best["stops"])
+        if best["stops"]:
+            stop = best["stops"][0]
+            out["pitLap"] = stop["lap"]
+            out["nextCompound"] = {"short": stop["short"], "name": stop["name"], "color": stop["color"]}
+        else:
+            out["pitLap"], out["nextCompound"] = None, None
+        if sim["rejoin"]:
+            out["rejoinPos"] = sim["rejoin"]["pos"]
     return out
 
 

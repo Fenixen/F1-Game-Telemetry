@@ -1,4 +1,6 @@
-// Team radio: message feed + text-to-speech through the browser's speech engine.
+// Team radio: message feed + voice.
+// Voice comes from the PC (male Czech Windows voice, played as audio through a radio filter)
+// or, as a fallback, from the iPad's own speech engine.
 import { $, esc, prefs } from "./util.js";
 
 const CATEGORY = {
@@ -12,9 +14,13 @@ const QUESTIONS = [
 
 const synth = window.speechSynthesis;
 const state = {
-  enabled: prefs.get("voice", true), rate: prefs.get("rate", 1.1), volume: prefs.get("volume", 1),
+  enabled: prefs.get("voice", true), rate: prefs.get("rate", 1.05), volume: prefs.get("volume", 1),
   voiceName: prefs.get("voiceName", ""), beep: prefs.get("beep", true),
-  queue: [], speaking: false, audio: null, seen: new Set(),
+  source: prefs.get("source", "pc"),      // "pc" = Windows voice played as audio, "ipad" = iPad speech engine
+  fx: prefs.get("fx", true),               // team-radio filter on PC audio
+  pitch: prefs.get("pitch", 0.85),         // iPad voice: lower = deeper
+  server: { available: false, voices: [], voice: "", error: "" },
+  queue: [], speaking: false, audio: null, seen: new Set(), noise: null,
 };
 
 export function voices() {
@@ -35,6 +41,78 @@ export function unlock() {
   } catch { /* no audio available: the feed still works */ }
 }
 
+// ---------------------------------------------------------------- radio sound
+
+function noiseBuffer(ctx) {
+  if (!state.noise) {
+    const buf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    state.noise = buf;
+  }
+  return state.noise;
+}
+
+/** Short burst of band-limited static, like the squelch when a radio channel opens or closes. */
+function squelch(ctx, at, length, level) {
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer(ctx);
+  const band = ctx.createBiquadFilter();
+  band.type = "bandpass"; band.frequency.value = 2200; band.Q.value = 0.8;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, at);
+  gain.gain.exponentialRampToValueAtTime(level * state.volume, at + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+  src.connect(band).connect(gain).connect(ctx.destination);
+  src.start(at, Math.random() * 0.5, length + 0.05);
+}
+
+function distortionCurve(amount) {
+  const n = 1024, curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i * 2) / n - 1;
+    curve[i] = ((1 + amount) * x) / (1 + amount * Math.abs(x));
+  }
+  return curve;
+}
+
+/** Plays decoded speech, optionally through a team-radio chain (band-pass, grit, compression, static). */
+function playBuffer(buffer) {
+  const ctx = state.audio;
+  return new Promise((resolve) => {
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const out = ctx.createGain();
+    out.gain.value = state.volume;
+    let head = src;
+    const start = ctx.currentTime + (state.fx ? 0.16 : 0.02);
+    if (state.fx) {
+      const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 380; hp.Q.value = 0.7;
+      const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 3300; lp.Q.value = 0.9;
+      const presence = ctx.createBiquadFilter(); presence.type = "peaking"; presence.frequency.value = 1900;
+      presence.gain.value = 7; presence.Q.value = 1.1;
+      const grit = ctx.createWaveShaper(); grit.curve = distortionCurve(6); grit.oversample = "2x";
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -24; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.15;
+      head.connect(hp).connect(presence).connect(grit).connect(lp).connect(comp);
+      head = comp;
+      // Quiet static bed under the voice, then the squelch tails
+      const bed = ctx.createBufferSource(); bed.buffer = noiseBuffer(ctx); bed.loop = true;
+      const bedFilter = ctx.createBiquadFilter(); bedFilter.type = "bandpass"; bedFilter.frequency.value = 2000;
+      const bedGain = ctx.createGain(); bedGain.gain.value = 0.012 * state.volume;
+      bed.connect(bedFilter).connect(bedGain).connect(ctx.destination);
+      bed.start(start); bed.stop(start + buffer.duration);
+      squelch(ctx, ctx.currentTime, 0.14, 0.22);
+      squelch(ctx, start + buffer.duration, 0.2, 0.3);
+    } else if (state.beep) {
+      beep();
+    }
+    head.connect(out).connect(ctx.destination);
+    src.onended = () => setTimeout(resolve, state.fx ? 250 : 50);
+    src.start(start);
+  });
+}
+
 function beep() {
   const ctx = state.audio;
   if (!state.beep || !ctx || ctx.state !== "running") return;
@@ -47,33 +125,51 @@ function beep() {
   osc.start(t); osc.stop(t + 0.18);
 }
 
-function next() {
+async function playServerAudio(msg) {
+  const response = await fetch(msg.audio);
+  if (!response.ok) throw new Error(`audio ${response.status}`);
+  const data = await response.arrayBuffer();
+  // Older Safari only has the callback form of decodeAudioData
+  const buffer = await new Promise((ok, fail) => state.audio.decodeAudioData(data, ok, fail));
+  await playBuffer(buffer);
+}
+
+function speakWithIpad(msg) {
+  return new Promise((resolve) => {
+    if (!synth) { resolve(); return; }
+    const utter = new SpeechSynthesisUtterance(msg.say || msg.text);
+    const voice = pickVoice();
+    if (voice) utter.voice = voice;
+    utter.lang = voice ? voice.lang : "cs-CZ";
+    utter.rate = state.rate; utter.volume = state.volume; utter.pitch = state.pitch;
+    // Safari sometimes never fires onend; the guard keeps the queue moving.
+    const guard = setTimeout(resolve, 3000 + (msg.text.length * 110) / state.rate);
+    utter.onend = utter.onerror = () => { clearTimeout(guard); resolve(); };
+    beep();
+    setTimeout(() => synth.speak(utter), state.beep ? 170 : 0);
+  });
+}
+
+async function next() {
   if (state.speaking || !state.queue.length) return;
   const msg = state.queue.shift();
-  const utter = new SpeechSynthesisUtterance(msg.say || msg.text);
-  const voice = pickVoice();
-  if (voice) utter.voice = voice;
-  utter.lang = voice ? voice.lang : "cs-CZ";
-  utter.rate = state.rate; utter.volume = state.volume;
   const node = document.getElementById(`msg-${msg.id}`);
-  const done = () => {
-    clearTimeout(guard);
-    if (!state.speaking) return;
-    state.speaking = false;
-    node?.classList.remove("speaking");
-    next();
-  };
-  // Safari sometimes never fires onend; the guard keeps the queue moving.
-  const guard = setTimeout(done, 3000 + (msg.text.length * 110) / state.rate);
-  utter.onend = done; utter.onerror = done;
   state.speaking = true;
   node?.classList.add("speaking");
-  beep();
-  setTimeout(() => synth.speak(utter), state.beep ? 170 : 0);
+  try {
+    const ctxReady = state.audio && state.audio.state === "running";
+    if (state.source === "pc" && msg.audio && ctxReady) await playServerAudio(msg);
+    else await speakWithIpad(msg);
+  } catch {
+    await speakWithIpad(msg);  // audio failed to load or decode: still say it
+  }
+  state.speaking = false;
+  node?.classList.remove("speaking");
+  next();
 }
 
 function speak(msg) {
-  if (!state.enabled || !synth) return;
+  if (!state.enabled) return;
   if (msg.prio === 1) {
     // Critical call: drop chatter that has not been spoken yet and go first.
     state.queue = state.queue.filter((m) => m.prio === 1);
@@ -84,6 +180,8 @@ function speak(msg) {
   }
   next();
 }
+
+// ---------------------------------------------------------------- feed
 
 function render(msg, fresh) {
   const feed = $("#radio-feed");
@@ -110,6 +208,11 @@ export function setHistory(list) {
   for (const msg of list) onMessage(msg, false);
 }
 
+export function setServerTts(status) {
+  state.server = status || state.server;
+  document.dispatchEvent(new Event("voices"));
+}
+
 export function setup(ask) {
   const box = $("#radio-ask");
   box.innerHTML = QUESTIONS.map(([q, label]) => `<button class="btn" data-q="${q}">${label}</button>`).join("");
@@ -118,27 +221,21 @@ export function setup(ask) {
     if (q) { unlock(); ask(q); }
   });
   const mute = $("#radio-mute");
-  const paint = () => { mute.textContent = state.enabled ? "🔊" : "🔇"; };
-  mute.addEventListener("click", () => { configure({ enabled: !state.enabled }); paint(); });
-  paint();
+  mute.addEventListener("click", () => configure({ enabled: !state.enabled }));
+  configure({});
   if (synth) synth.onvoiceschanged = () => document.dispatchEvent(new Event("voices"));
 }
 
 export function configure(patch) {
   Object.assign(state, patch);
-  if ("enabled" in patch) {
-    prefs.set("voice", state.enabled);
-    if (!state.enabled && synth) { state.queue = []; synth.cancel(); state.speaking = false; }
-    const mute = $("#radio-mute");
-    if (mute) mute.textContent = state.enabled ? "🔊" : "🔇";
+  if ("enabled" in patch && !state.enabled) {
+    state.queue = [];
+    synth?.cancel();
   }
-  if ("rate" in patch) prefs.set("rate", state.rate);
-  if ("volume" in patch) prefs.set("volume", state.volume);
-  if ("voiceName" in patch) prefs.set("voiceName", state.voiceName);
-  if ("beep" in patch) prefs.set("beep", state.beep);
+  for (const key of ["enabled", "rate", "volume", "voiceName", "beep", "source", "fx", "pitch"]) {
+    if (key in patch) prefs.set(key === "enabled" ? "voice" : key, state[key]);
+  }
+  const mute = $("#radio-mute");
+  if (mute) mute.textContent = state.enabled ? "🔊" : "🔇";
 }
 export const settings = () => ({ ...state, supported: Boolean(synth) });
-export function test() {
-  unlock();
-  speak({ id: 0, prio: 1, text: "Rádio check. Slyšíš mě dobře?" });
-}

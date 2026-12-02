@@ -95,7 +95,7 @@ SESSION_TAIL = Layout(
     ("session_link", "I"), ("pit_ideal_lap", "B"), ("pit_latest_lap", "B"), ("pit_rejoin_pos", "B"),
     ("_assists", "9x"), ("game_mode", "B"), ("rule_set", "B"), ("time_of_day", "I"), ("session_length", "B"),
     ("_units", "4x"), ("num_sc_periods", "B"), ("num_vsc_periods", "B"), ("num_red_flag_periods", "B"),
-    ("_rules", "25x"), ("_weekend", "12x"),
+    ("_rules", "24x"), ("num_sessions_in_weekend", "B"), ("weekend_structure", "12B"),
     ("s2_start", "f"), ("s3_start", "f"),
 )
 AERO_ZONE = Layout(("start", "f"), ("end", "f"))

@@ -13,16 +13,19 @@ F1 25 ──UDP 20777──▶ backend (Python, PC) ──WebSocket──▶ iPa
 
 | Obrazovka | Obsah |
 |---|---|
-| **Závod** | hlavní obrazovka na jízdu: obří čísla – pozice, delta, odstupy s trendem, pneumatiky barvou, palivo, baterie, plán zastávky, vlajky přes celou šířku a poslední hláška rádia |
+| **Závod** | hlavní obrazovka na jízdu přes celý displej: pozice, delta se sektory, živá mapa s autem „BOX“ (kde bys vyjel po zastávce), žebříček aut kolem tebe s trendem, pneumatiky, palivo, baterie, plán ze simulátoru, vlajky a poslední hláška rádia |
 | **Kokpit** | pozice, čas kola a živá delta vůči nejlepšímu kolu, sektory, odstupy, rychlost / řazení / pedály, pneumatiky (jádro, povrch, tlak, brzdy, opotřebení), ERS, palivo |
 | **Časomíra** | celé pole: ztráty, intervaly, poslední / nejlepší kolo, sektory (fialová / zelená), pneumatiky, zastávky, penalizace |
 | **Mapa** | mapa trati kreslená z jízdy, pozice všech vozů, žluté vlajky, předpověď počasí |
-| **Strategie** | plán zastávky, projekce opotřebení, okno zastávky, odhad pozice po výjezdu z boxů, sady pneumatik, palivo, srovnání tempa se soupeři |
+| **Strategie** | **živý simulátor strategie** – všechny varianty (bez zastávky, 1 a 2 zastávky, každá dostupná směs) z tvého naměřeného tempa, degradace a opotřebení, s odhadem cílové pozice; kde a za kým vyjedeš z boxů; projekce opotřebení, sady pneumatik, palivo, tempo soupeřů |
+| **Šampionát** | pohár jezdců i konstruktérů; body se po každém závodě přičtou z výsledků hry a během závodu se živě přepočítávají podle aktuálních pozic |
 | **Telemetrie** | mapa trati s kurzorem (klepneš do grafu → vidíš, kde to je), zatáčky Z1, Z2…, tabulka „kde ztrácíš a proč“, rychlost/plyn/brzda/řazení/volant – aktuální vs. poslední vs. nejlepší vs. nejlepší uložené kolo |
-| **Setup** | doporučení přímo z telemetrie (prokluz kol → nedotáčivost/přetáčivost, blokování kol, teploty, opotřebení, speed trap), tvoje setupy na téhle trati seřazené podle nejlepšího kola, ruční výběr problému |
+| **Setup** | setup pro každý okruh (tvůj nejrychlejší uložený + výchozí podle charakteru trati), doporučení přímo z telemetrie (prokluz kol → nedotáčivost/přetáčivost, blokování kol, teploty, opotřebení, speed trap), tvoje setupy na téhle trati seřazené podle nejlepšího kola, ruční výběr problému |
 | **Vůz** | poškození karoserie, pneumatik a brzd, opotřebení pohonné jednotky |
 | **Rádio** | inženýr hlásí kola a odstupy, DRS, pneumatiky, palivo, počasí, safety car, vlajky, penalizace, poškození, „box box“, výsledek. Ptát se můžeš tlačítky na iPadu nebo **tlačítkem na volantu** |
 
+Inženýr mluví **mužským hlasem z PC** (český hlas Windows „Jakub“) přes **zvuk týmového rádia**; když hlas z PC
+není k dispozici, mluví iPad. Pod safety carem sám spočítá, jestli se vyplatí levná zastávka, a zavolá „box, box“.
 Nekritické hlášky si inženýr nechá na rovinku, kritické (vlajky, SC/VSC, červená, box, penalizace) řekne hned.
 Mluví přirozeně a pokaždé trochu jinak; po kvalifikačním kole počká, až hra přepočítá pořadí, a v tréninku řekne,
 ve které zatáčce ztrácíš nejvíc.
@@ -69,6 +72,17 @@ Bez hry si aplikaci vyzkoušíš přes **`demo.bat`** (v PowerShellu `.\demo.bat
 Dotazy z volantu: v `Settings → Controls` přiřaď tlačítkům **UDP Action 1–8**
 (1 odstupy, 2 pneumatiky, 3 palivo, 4 strategie, 5 počasí, 6 poškození, 7 tempo, 8 zopakuj).
 
+### Mužský hlas (Windows)
+
+iPad má pro češtinu jen ženský hlas, proto hlášky převádí na řeč PC. Potřebuje český hlas ve Windows:
+**Nastavení → Čas a jazyk → Řeč → Přidat hlasy → Čeština** (mužský hlas je *Microsoft Jakub*). Pak aplikaci restartuj.
+V aplikaci v **Nastavení → Hlas inženýra** vybereš hlas, rychlost a „zvuk vysílačky“. `--no-pc-voice` hlas z PC vypne.
+
+### Šampionát
+
+Hra po síti neposílá body za sezónu, jen výsledky aktuálního závodu. Aplikace si proto ukládá výsledky každého závodu
+(podle sezóny ve hře). Když začínáš uprostřed sezóny, v záložce **Šampionát → Upravit body** jednou přepiš body ze hry.
+
 ### iPad
 
 - **Sdílet → Přidat na plochu** = celá obrazovka bez lišty Safari.
@@ -111,7 +125,11 @@ race_engineer/
   engineer/rules.py   pravidla inženýra a odpovědi na dotazy
   engineer/setup_advisor.py  doporučení k nastavení
   snapshots.py        JSON pohledy pro frontend (20 Hz rychlý, 4 Hz pomalý)
-  server.py           UDP listener, periodické odesílání, příkazy z iPadu
+  server.py           UDP listener, periodické odesílání, příkazy z iPadu, fronta rádia
+  simulation.py       simulátor strategie (prefixové součty, 1 a 2 zastávky, projekce soupeřů)
+  championship.py     body šampionátu: uložené výsledky + živá projekce
+  setup_presets.py    profily okruhů a výchozí setupy
+  tts.py              hlas z Windows (WinRT přes PowerShell) pro iPad
   webserver.py        vlastní HTTP + WebSocket server (RFC 6455) jen nad asyncio
   simulator.py        falešná hra – generuje skutečné binární pakety
 frontend/             čistý HTML/CSS/JS bez build kroku a bez CDN (funguje offline v LAN)
@@ -144,6 +162,12 @@ python -m race_engineer --demo
 - Zatáčky Z1, Z2… se hledají z rychlosti na referenčním kole, takže číslování nemusí odpovídat oficiálním číslům zatáček
   a rychlé zatáčky bez zpomalení se nepočítají.
 - Doporučení setupu z prokluzu pneumatik je heuristika: prahové hodnoty jsou odhad, ber je jako návrh.
+- Výchozí setupy okruhů jsou spočítané z profilu trati (přítlak, obrubníky, trakce, brzdění), nejde o ověřené
+  ani komunitní setupy. Nejcennější je tvůj vlastní nejrychlejší setup, který se ukládá sám.
+- Hlas z PC používá WinRT řeč přes Windows PowerShell 5.1. Pokud je PowerShell v počítači zamčený (firemní politika),
+  mluví iPad – důvod uvidíš v Nastavení.
+- Simulátor strategie pracuje s tvým naměřeným tempem; soupeře odhaduje z jejich posledních kol a předpokládá jim
+  jednu zastávku, pokud ji ještě nemají. Bere ho jako rádce, ne jako věštbu.
 - Hra nepřijímá nastavení vozu po síti – doporučené hodnoty je potřeba přepsat v garáži ručně.
   Rozsahy hodnot v poradci jsou orientační.
 - Hlasový vstup (mluvení na inženýra) není: Safari povolí mikrofon jen přes HTTPS. Dotazy jdou tlačítky.

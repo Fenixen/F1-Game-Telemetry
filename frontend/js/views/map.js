@@ -1,5 +1,5 @@
 // Track map (recorded from live car positions) + weather radar.
-import { esc, fmtGap, prefs, prepCanvas } from "../util.js";
+import { esc, fmtGap, pointAt, prefs, prepCanvas } from "../util.js";
 
 const WEATHER = ["☀️ Jasno", "🌤️ Polojasno", "☁️ Zataženo", "🌦️ Slabý déšť", "🌧️ Silný déšť", "⛈️ Bouřka"];
 const HEIGHT = 560;
@@ -100,6 +100,15 @@ function draw() {
     ctx.fillStyle = "#fff"; ctx.fillRect(X(sx) - 2, Z(sz) - 9, 4, 18);
   }
 
+  // Where you would rejoin if you boxed now (from the strategy simulator)
+  const ghost = latest?.session.isRace ? latest.strategy?.rejoin?.ghost_m : null;
+  if (ghost !== null && ghost !== undefined && pts.length > 10) {
+    const [gx, gz] = pointAt(pts, ghost);
+    ctx.setLineDash([5, 4]); ctx.lineWidth = 3; ctx.strokeStyle = "#ffd23b";
+    ctx.beginPath(); ctx.arc(X(gx), Z(gz), 14, 0, 6.3); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "#ffd23b"; ctx.font = "800 12px system-ui"; ctx.textAlign = "center";
+    ctx.fillText("BOX TEĎ", X(gx), Z(gz) - 20);
+  }
   ctx.font = "700 10px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   const ordered = [...cars].sort((a, b) => (a.me ? 1 : 0) - (b.me ? 1 : 0));
   for (const c of ordered) {

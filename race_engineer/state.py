@@ -202,7 +202,11 @@ class RaceState:
         elif pid == C.CAR_TELEMETRY_2:
             self.aero = body["cars"][self.player_idx]
         elif pid == C.FINAL_CLASSIFICATION:
+            first = self.final is None
             self.final = body
+            if first:
+                from . import championship  # late import: championship builds on this module
+                championship.record_result(self, body)
             events.append(("final", body))
         return events
 

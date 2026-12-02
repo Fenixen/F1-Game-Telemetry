@@ -9,9 +9,10 @@ import strategy from "./views/strategy.js";
 import telemetry from "./views/telemetry.js";
 import setup from "./views/setup.js";
 import car from "./views/car.js";
+import champ from "./views/champ.js";
 import settings from "./views/settings.js";
 
-const VIEWS = [focus, dashboard, timing, map, strategy, telemetry, setup, car, settings];
+const VIEWS = [focus, dashboard, timing, map, strategy, telemetry, setup, champ, car, settings];
 const WEATHER_ICON = ["☀️", "🌤️", "☁️", "🌦️", "🌧️", "⛈️"];
 
 export const store = {
@@ -48,8 +49,14 @@ function handle(type, data) {
     case "traces": store.traces = data; active.traces?.(data, store); break;
     case "advice": store.advice = data; active.advice?.(data, store); break;
     case "setupInfo": store.setupInfo = data; active.setupInfo?.(data, store); break;
+    case "champ": store.champ = data; active.champ?.(data, store); break;
+    case "trackSetup": store.trackSetup = data; active.trackSetup?.(data, store); break;
     case "verbosity": store.verbosity = data; active.verbosity?.(data, store); break;
-    case "hello": store.hello = data; store.verbosity = data.verbosity; radio.setHistory(data.radio); break;
+    case "hello":
+      store.hello = data; store.verbosity = data.verbosity;
+      radio.setServerTts(data.tts); radio.setHistory(data.radio);
+      break;
+    case "tts": radio.setServerTts(data); break;
   }
 }
 

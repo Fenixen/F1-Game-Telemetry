@@ -32,7 +32,7 @@ _OP_CONT, _OP_TEXT, _OP_BINARY, _OP_CLOSE, _OP_PING, _OP_PONG = 0x0, 0x1, 0x2, 0
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml",
-    ".png": "image/png", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json",
+    ".png": "image/png", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".wav": "audio/wav",
 }
 
 _REASONS = {101: "Switching Protocols", 200: "OK", 400: "Bad Request", 403: "Forbidden",
@@ -149,14 +149,17 @@ class WebSocket:
 
 
 WsHandler = Callable[[WebSocket], Awaitable[None]]
+# Generated content (e.g. radio audio): path -> (body, content type) or None for 404
+DynamicHandler = Callable[[str], "tuple[bytes, str] | None"]
 
 
 class WebServer:
     """Routes: GET / -> index.html, GET /static/* -> files, GET /ws -> WebSocket."""
 
-    def __init__(self, static_dir: Path, ws_handler: WsHandler):
+    def __init__(self, static_dir: Path, ws_handler: WsHandler, dynamic: dict[str, DynamicHandler] | None = None):
         self.static_dir = static_dir.resolve()
         self.ws_handler = ws_handler
+        self.dynamic = dynamic or {}
 
     async def start(self, host: str, port: int) -> asyncio.base_events.Server:
         return await asyncio.start_server(self._handle, host, port, limit=MAX_HEADER_BYTES)
@@ -197,6 +200,12 @@ class WebServer:
             await self._send_file(writer, self.static_dir / "index.html")
         elif path.startswith("/static/"):
             await self._send_file(writer, self._safe_path(path[len("/static/"):]))
+        elif (prefix := next((p for p in self.dynamic if path.startswith(p)), None)) is not None:
+            found = self.dynamic[prefix](path[len(prefix):])
+            if found:
+                await self._respond(writer, 200, found[0], found[1], {"Cache-Control": "no-store"})
+            else:
+                await self._respond(writer, 404)
         else:
             await self._respond(writer, 404)
 

@@ -53,9 +53,41 @@ def plural(n: int, one: str, few: str, many: str) -> str:
     return f"{n} {one if n == 1 else few if 2 <= n <= 4 else many}"
 
 
+# A plain Czech voice reads English jargon letter by letter ("radio hek"), so the spoken version is
+# rewritten phonetically. The text on screen keeps the normal spelling.
+_PHONETIC = [
+    (r"\bRádio check\b", "Rádio ček"), (r"\bradio check\b", "rádio ček"),
+    (r"\bSafety car\b", "Sejfty kár"), (r"\bsafety car\b", "sejfty kár"),
+    (r"\bVSC\b", "vé es cé"), (r"\bSC\b", "sejfty kár"), (r"\bDRS\b", "dé er es"), (r"\bERS\b", "é er es"),
+    (r"\b[Oo]vertake\b", "ouvrtejk"), (r"\bundercut\b", "andrkat"), (r"\b[Ll]ift and coast\b", "lift end kóst"),
+    (r"\bLimiter\b", "Limitr"), (r"\bpit limiter\b", "pit limitr"), (r"\bstop and go\b", "stop end gou"),
+    (r"\bpole position\b", "pól pozišn"), (r"\bin-lap\b", "in lep"), (r"\bout-lap\b", "aut lep"),
+    # Driver and team names the way Czech commentators say them
+    (r"\bVerstappen\b", "Ferstapen"), (r"\bLeclerc\b", "Leklér"), (r"\bNorris\b", "Noris"),
+    (r"\bRussell\b", "Rasl"), (r"\bSainz\b", "Sajnc"), (r"\bHulkenberg\b", "Hylkenberk"),
+    (r"\bHülkenberg\b", "Hylkenberk"), (r"\bTsunoda\b", "Cunoda"), (r"\bLawson\b", "Lóson"),
+    (r"\bHadjar\b", "Adžár"), (r"\bBearman\b", "Bírmen"), (r"\bOcon\b", "Okon"), (r"\bStroll\b", "Strol"),
+    (r"\bDoohan\b", "Dúhan"), (r"\bRicciardo\b", "Rikardo"), (r"\bZhou\b", "Džou"), (r"\bPérez\b", "Peres"),
+    (r"\bRed Bull\b", "Red Bul"), (r"\bMcLaren\b", "Mekleren"), (r"\bWilliams\b", "Viljems"),
+    (r"\bAston Martin\b", "Eston Martin"), (r"\bHaas\b", "Hás"), (r"\bCadillac\b", "Kadilak"),
+    (r"\bRacing Bulls\b", "Rejsing Buls"), (r"\bSauber\b", "Saubr"),
+    # P3 -> "pé tři", Z4 -> "zatáčka čtyři"
+    (r"\bv Z(\d+)\b", r"v zatáčce \1"), (r"\bZ(\d+)\b", r"zatáčka \1"), (r"\bP(\d{1,2})\b", r"pé \1"),
+]
+_PHONETIC_RE = [(re.compile(pattern), spoken) for pattern, spoken in _PHONETIC]
+
+
+def _spoken_lap(match: re.Match) -> str:
+    minutes, seconds, tenth = match.groups()
+    seconds = seconds.lstrip("0") or "0"
+    return f"{seconds},{tenth}" if minutes == "0" else f"{minutes} {seconds},{tenth}"
+
+
 def to_speech(text: str) -> str:
-    """Rewrite display text so a Czech TTS voice reads it naturally."""
-    text = _LAP_TIME.sub(r"\1 \2,\3", text)
+    """Rewrite display text so a plain Czech TTS voice reads it naturally."""
+    text = _LAP_TIME.sub(_spoken_lap, text)
+    for pattern, spoken in _PHONETIC_RE:
+        text = pattern.sub(spoken, text)
     for written, spoken in ((" %", " procent"), ("%", " procent"), ("km/h", "kilometrů v hodině"), ("°C", "stupňů")):
         text = text.replace(written, spoken)
     return text

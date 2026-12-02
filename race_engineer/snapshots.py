@@ -32,6 +32,8 @@ def fast(state: RaceState) -> dict:
         "tP": [round(p, 1) for p in tel["tyre_pressure"]],
         "wear": [round(w, 1) for w in damage.get("tyre_wear", [0, 0, 0, 0])],
         "lapMs": lap["cur_lap_ms"], "delta": state.live_delta_ms(), "dist": round(lap["lap_distance"]),
+        # sector times of the lap in progress (0 until that sector is done)
+        "cs": [lap["s1_ms"] + lap["s1_min"] * 60000, lap["s2_ms"] + lap["s2_min"] * 60000],
         "sector": lap["sector"], "invalid": lap["lap_invalid"],
         "gLat": round(state.g_lat, 2), "gLon": round(state.g_lon, 2),
         "pitLim": status["pit_limiter"], "sugGear": state.suggested_gear, "bias": status["front_brake_bias"],
@@ -93,7 +95,7 @@ def _session(state: RaceState) -> dict:
     ]
     return {
         "type": session_type, "typeName": C.SESSION_TYPES.get(session_type, "—"), "isRace": state.is_race,
-        "isQuali": state.is_quali, "track": C.TRACKS.get(s.get("track_id", -1), "Neznámá trať"),
+        "isQuali": state.is_quali, "track": C.TRACKS.get(s.get("track_id", -1), "Neznámá trať"), "trackId": s.get("track_id", -1),
         "totalLaps": s.get("total_laps", 0), "timeLeft": s.get("time_left", 0),
         "weather": s.get("weather", 0), "weatherName": C.WEATHER.get(s.get("weather", 0), "?"),
         "trackTemp": s.get("track_temp", 0), "airTemp": s.get("air_temp", 0),

@@ -139,3 +139,57 @@ export const prefs = {
     try { localStorage.setItem(`re.${key}`, JSON.stringify(value)); } catch { /* not persisted, fine */ }
   },
 };
+
+/** Track position for a lap distance, from the outline points [x, z, distance]. */
+export function pointAt(pts, m) {
+  let lo = 0, hi = pts.length - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (pts[mid][2] < m) lo = mid + 1; else hi = mid; }
+  return pts[lo];
+}
+
+/**
+ * Track outline with cars. cars: [{x, z, color, label, me}], ghost: lap distance of the
+ * "if you boxed now" position (drawn as a hollow marker).
+ */
+export function drawTrack(canvas, height, outline, cars, opts = {}) {
+  const { ctx, width } = prepCanvas(canvas, height);
+  const pts = outline?.pts || [];
+  const cloud = pts.length > 10 ? pts : cars.map((c) => [c.x, c.z]);
+  if (cloud.length < 2) {
+    ctx.fillStyle = "#5a6673"; ctx.font = "14px system-ui"; ctx.textAlign = "center";
+    ctx.fillText("Mapa se nakreslí během prvního kola", width / 2, height / 2);
+    return;
+  }
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const [x, z] of cloud) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); }
+  const pad = opts.pad ?? 18;
+  const scale = Math.min((width - 2 * pad) / (maxX - minX || 1), (height - 2 * pad) / (maxZ - minZ || 1));
+  const ox = (width - (maxX - minX) * scale) / 2, oz = (height - (maxZ - minZ) * scale) / 2;
+  const X = (x) => (opts.mirror ? width - (ox + (x - minX) * scale) : ox + (x - minX) * scale);
+  const Z = (z) => oz + (z - minZ) * scale;
+  if (pts.length > 10) {
+    ctx.lineCap = ctx.lineJoin = "round";
+    ctx.strokeStyle = "#2a333d"; ctx.lineWidth = opts.trackWidth ?? 9;
+    ctx.beginPath();
+    pts.forEach(([x, z, d], i) => (i && d - pts[i - 1][2] <= 60 ? ctx.lineTo(X(x), Z(z)) : ctx.moveTo(X(x), Z(z))));
+    ctx.stroke();
+    const [sx, sz] = pts[0];
+    ctx.fillStyle = "#fff"; ctx.fillRect(X(sx) - 2, Z(sz) - 7, 4, 14);
+  }
+  if (opts.ghost !== undefined && opts.ghost !== null && pts.length > 10) {
+    const [gx, gz] = pointAt(pts, opts.ghost);
+    ctx.setLineDash([4, 3]); ctx.lineWidth = 3; ctx.strokeStyle = "#ffd23b";
+    ctx.beginPath(); ctx.arc(X(gx), Z(gz), 11, 0, 6.3); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "#ffd23b"; ctx.font = "800 11px system-ui"; ctx.textAlign = "center";
+    ctx.fillText("BOX", X(gx), Z(gz) - 16);
+  }
+  const r = opts.dot ?? 7;
+  ctx.font = `800 ${Math.round(r * 1.2)}px system-ui`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  for (const c of [...cars].sort((a, b) => (a.me ? 1 : 0) - (b.me ? 1 : 0))) {
+    const x = X(c.x), z = Z(c.z), size = c.me ? r * 1.45 : r;
+    ctx.beginPath(); ctx.arc(x, z, size, 0, 6.3);
+    ctx.fillStyle = c.color; ctx.fill();
+    ctx.lineWidth = c.me ? 3 : 1.5; ctx.strokeStyle = c.me ? "#fff" : "#0a0c0f"; ctx.stroke();
+    if (c.label !== undefined && size >= 7) { ctx.fillStyle = "#0a0c0f"; ctx.fillText(c.label, x, z + 0.5); }
+  }
+}

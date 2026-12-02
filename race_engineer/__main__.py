@@ -10,7 +10,7 @@ import threading
 
 from pathlib import Path
 
-from . import simulator
+from . import simulator, tts
 from .server import serve
 from .storage import Store, default_dir
 
@@ -59,6 +59,7 @@ def main() -> None:
     parser.add_argument("--replay", metavar="SOUBOR", type=Path, help="přehrát dříve nahraný záznam")
     parser.add_argument("--replay-speed", type=float, default=1.0, help="rychlost přehrávání záznamu")
     parser.add_argument("--data-dir", type=Path, default=None, help="složka s uloženými daty tratí")
+    parser.add_argument("--no-pc-voice", action="store_true", help="nepoužívat hlas z Windows, mluví iPad")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(message)s", datefmt="%H:%M:%S")
@@ -95,8 +96,9 @@ def main() -> None:
         record_dir = data_dir / "recordings" if args.record else None
         if args.replay and not args.replay.is_file():
             sys.exit(f"Záznam {args.replay} neexistuje.")
+        voice = tts.create(data_dir, enabled=not args.no_pc_voice)
         asyncio.run(serve("0.0.0.0", args.http_port, args.udp_host, args.udp_port, forward, store,
-                          record_dir, args.replay, args.replay_speed))
+                          record_dir, args.replay, args.replay_speed, voice))
     except KeyboardInterrupt:
         print("\n  Inženýr končí. Díky za závod!")
     except OSError as exc:

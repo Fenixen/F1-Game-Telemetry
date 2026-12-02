@@ -10,27 +10,35 @@ function render() {
     `<button data-v="${value}" class="${String(value) === String(current) ? "on" : ""}">${label}</button>`).join("")}</div>`;
   host.innerHTML = `<div class="grid two">
     <div class="card"><h3>Hlas inženýra</h3>
-      <div class="field"><span>Hlasový výstup</span>${seg("enabled", [[1, "Zapnuto"], [0, "Vypnuto"]], s.enabled ? 1 : 0)}</div>
-      <div class="field"><span>Hlas</span><select id="st-voice">${voices.length
-        ? voices.map((v) => `<option ${v.name === s.voiceName ? "selected" : ""}>${esc(v.name)}</option>`).join("")
-        : "<option>Český hlas nenalezen</option>"}</select></div>
-      <div class="field"><span>Rychlost řeči</span><input id="st-rate" type="range" min="0.8" max="1.5" step="0.05" value="${s.rate}"></div>
+      <div class="field"><span>Hlas</span>${seg("enabled", [[1, "Zapnutý"], [0, "Vypnutý"]], s.enabled ? 1 : 0)}</div>
+      <div class="field"><span>Kdo mluví</span>${seg("source", [["pc", "PC – mužský hlas"], ["ipad", "iPad"]], s.source)}</div>
+      ${s.source === "pc" ? `
+        ${s.server.available ? `<div class="field"><span>Hlas z Windows</span><select id="st-pcvoice">${s.server.voices
+          .filter((v) => String(v.lang).toLowerCase().startsWith("cs"))
+          .map((v) => `<option ${v.name === s.server.voice ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select></div>
+          <div class="field"><span>Rychlost řeči</span><input id="st-pcrate" type="range" min="0.8" max="1.6" step="0.05" value="${s.server.rate}"></div>
+          <div class="field"><span>Výška hlasu</span><input id="st-pcpitch" type="range" min="0.6" max="1.2" step="0.05" value="${s.server.pitch}"></div>`
+        : `<p class="note">${esc(s.server.error || "Hlas z PC není k dispozici.")} Zatím mluví iPad.<br>
+          Ve Windows: <b>Nastavení → Čas a jazyk → Řeč → Přidat hlasy → Čeština</b> (hlas Jakub je mužský), pak restartuj aplikaci.</p>`}
+        <div class="field"><span>Zvuk vysílačky</span>${seg("fx", [[1, "Týmové rádio"], [0, "Čistý hlas"]], s.fx ? 1 : 0)}</div>` : `
+        <div class="field"><span>Hlas iPadu</span><select id="st-voice">${voices.length
+          ? voices.map((v) => `<option ${v.name === s.voiceName ? "selected" : ""}>${esc(v.name)}</option>`).join("")
+          : "<option>Český hlas nenalezen</option>"}</select></div>
+        <div class="field"><span>Rychlost řeči</span><input id="st-rate" type="range" min="0.8" max="1.5" step="0.05" value="${s.rate}"></div>
+        <div class="field"><span>Výška hlasu</span><input id="st-pitch" type="range" min="0.5" max="1.2" step="0.05" value="${s.pitch}"></div>
+        <p class="help">iPad má pro češtinu jen ženský hlas. Nižší výška ho trochu prohloubí; opravdu mužský hlas je z PC.</p>`}
       <div class="field"><span>Hlasitost</span><input id="st-volume" type="range" min="0.2" max="1" step="0.05" value="${s.volume}"></div>
-      <div class="field"><span>Pípnutí před hláškou</span>${seg("beep", [[1, "Ano"], [0, "Ne"]], s.beep ? 1 : 0)}</div>
       <div class="field"><span>Zkouška</span><button class="btn" id="st-test">Rádio check</button></div>
-      ${s.supported ? "" : '<p class="red">Tenhle prohlížeč neumí převod textu na řeč. Hlášky uvidíš jen v textu.</p>'}
-      ${voices.length ? "" : `<p class="help">Na iPadu přidej český hlas v <b>Nastavení → Zpřístupnění → Předčítání obsahu → Hlasy → Čeština</b>
-        (nejlépe „Zuzana – vylepšená“).</p>`}
-    </div>
-    <div class="card span2"><h3>Velikost písma</h3>
-      <div class="field"><span>Celá aplikace</span>${seg("scale", [[1, "Normální"], [1.15, "Velké"], [1.3, "Větší"], [1.5, "Obří"]],
-        prefs.get("uiScale", 1.15))}</div>
-      <p class="help">Na iPadu za jízdy doporučuju „Velké“ nebo „Větší“. Hlavní obrazovka <b>Závod</b> má čísla velká vždy.</p>
     </div>
     <div class="card"><h3>Jak moc má inženýr mluvit</h3>
       <div class="field"><span>Upovídanost</span>${seg("verbosity", [[1, "Jen kritické"], [2, "Normální"], [3, "Všechno"]], storeRef.verbosity)}</div>
       <p class="help">Kritické hlášky (vlajky, safety car, box, penalizace, vážné poškození) zazní vždy a okamžitě.
         Ostatní si inženýr nechá na rovinku, aby tě nerušil v zatáčce.</p>
+    </div>
+    <div class="card span2"><h3>Velikost písma</h3>
+      <div class="field"><span>Celá aplikace</span>${seg("scale", [[1, "Normální"], [1.15, "Velké"], [1.3, "Větší"], [1.5, "Obří"]],
+        prefs.get("uiScale", 1.15))}</div>
+      <p class="help">Na iPadu za jízdy doporučuju „Velké“ nebo „Větší“. Hlavní obrazovka <b>Závod</b> má čísla velká vždy.</p>
     </div>
     <div class="card span2"><h3>Dotazy z volantu</h3>
       <p class="help">Ve hře v <b>Settings → Controls → Edit</b> přiřaď tlačítkům akce <b>UDP Action 1–8</b>. Zmáčknutím se zeptáš bez sahání na iPad:</p>
@@ -58,19 +66,24 @@ function mount(root, store) {
       const kind = button.parentElement.dataset.seg, value = Number(button.dataset.v);
       if (kind === "verbosity") { store.verbosity = value; store.send({ t: "verbosity", v: value }); }
       else if (kind === "scale") { prefs.set("uiScale", value); document.documentElement.style.fontSize = `${15 * value}px`; }
+      else if (kind === "source") radio.configure({ source: button.dataset.v });
       else radio.configure({ [kind]: Boolean(value) });
       if (kind === "enabled" && value) radio.unlock();
       render();
-    } else if (e.target.id === "st-test") radio.test();
+    } else if (e.target.id === "st-test") { radio.unlock(); store.send({ t: "query", q: "radio_check" }); }
   };
   root.onchange = (e) => {
     if (e.target.id === "st-voice") radio.configure({ voiceName: e.target.value });
     if (e.target.id === "st-rate") radio.configure({ rate: Number(e.target.value) });
     if (e.target.id === "st-volume") radio.configure({ volume: Number(e.target.value) });
+    if (e.target.id === "st-pitch") radio.configure({ pitch: Number(e.target.value) });
+    if (e.target.id === "st-pcvoice") store.send({ t: "tts", voice: e.target.value });
+    if (e.target.id === "st-pcrate") store.send({ t: "tts", rate: Number(e.target.value) });
+    if (e.target.id === "st-pcpitch") store.send({ t: "tts", pitch: Number(e.target.value) });
   };
   document.addEventListener("voices", onVoices);
 }
-const onVoices = () => { if (host?.isConnected && host.querySelector("#st-voice")) render(); };
+const onVoices = () => { if (host?.isConnected) render(); };
 function hide() { document.removeEventListener("voices", onVoices); host.onclick = host.onchange = null; }
 function verbosity() { render(); }
 
