@@ -7,7 +7,9 @@
   font-size: 15px;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-html, body { height: 100%; background: radial-gradient(1200px 700px at 70% -10%, #161c25 0%, var(--bg) 60%) fixed; color: var(--text); overflow: hidden;
+/* Solid colour on html/body: it is what shows in the iPad's safe areas (around the status bar and home bar).
+   iOS Safari does not support background-attachment: fixed, which left those areas white. */
+html, body { height: 100%; background-color: var(--bg); color: var(--text); overflow: hidden; overscroll-behavior: none;
   font-family: -apple-system, "SF Pro Display", "Segoe UI", Roboto, system-ui, sans-serif;
   -webkit-user-select: none; user-select: none; touch-action: manipulation; }
 [hidden] { display: none !important; }
@@ -18,15 +20,20 @@ html, body { height: 100%; background: radial-gradient(1200px 700px at 70% -10%,
 code { background: var(--card2); padding: 1px 6px; border-radius: 6px; }
 
 /* ---------- layout ---------- */
-#app { display: grid; height: 100dvh; grid-template-columns: 84px minmax(0, 1fr) 320px;
+#app { background: radial-gradient(1200px 700px at 70% -10%, #161c25 0%, var(--bg) 60%); display: grid;
+  height: 100vh; height: 100dvh; grid-template-columns: 84px minmax(0, 1fr) 320px;
   grid-template-rows: 52px minmax(0, 1fr); grid-template-areas: "top top top" "tabs main radio";
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 #top { grid-area: top; display: flex; align-items: center; gap: 12px; padding: 0 14px;
   border-bottom: 1px solid var(--line); background: rgba(10, 12, 15, .85); backdrop-filter: blur(10px); min-width: 0; }
 #tabs { grid-area: tabs; display: flex; flex-direction: column; gap: 4px; padding: 10px 8px;
   border-right: 1px solid var(--line); overflow-y: auto; }
-#main { grid-area: main; overflow-y: auto; padding: 12px; min-width: 0; -webkit-overflow-scrolling: touch; }
-#views > .grid { min-height: 100%; align-content: start; }
+#main { grid-area: main; overflow-y: auto; padding: 12px; min-width: 0; min-height: 0; -webkit-overflow-scrolling: touch;
+  display: flex; flex-direction: column; }
+/* #views fills what is left of #main; the race view stretches into it, other views keep their natural height */
+#views { flex: 1 0 auto; display: flex; flex-direction: column; min-height: 0; }
+#views > * { flex: 0 0 auto; }
+#views > .focus { flex: 1 1 auto; }
 #radio { grid-area: radio; display: flex; flex-direction: column; border-left: 1px solid var(--line);
   background: #0d1014; min-height: 0; }
 
@@ -237,8 +244,7 @@ canvas { display: block; width: 100%; }
 }
 
 /* ---------- race focus view: fills the screen, type scales with each card ---------- */
-.focus { display: grid; gap: 10px; height: calc(100dvh - 52px - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  min-height: 600px; grid-template-columns: 1fr 1.2fr 1.05fr;
+.focus { display: grid; gap: 10px; min-height: 560px; grid-template-columns: 1fr 1.2fr 1.05fr;
   grid-template-rows: auto minmax(0, 1fr) minmax(0, 1.15fr) auto;
   grid-template-areas: "flag flag flag" "pos delta map" "ladder car strat" "radio radio radio"; }
 .f-card { position: relative; background: linear-gradient(160deg, #151a21 0%, #0f1318 100%);
@@ -268,10 +274,11 @@ canvas { display: block; width: 100%; }
 .f-sectors i.pb { background: var(--green); color: #06170c; } .f-sectors i.sb { background: var(--purple); color: #fff; }
 .f-sectors i.slow { background: var(--yellow); color: #111; } .f-sectors i.live { box-shadow: inset 0 0 0 2px var(--text); color: var(--text); }
 .f-rows { flex: 1; display: flex; flex-direction: column; gap: 5px; margin-top: 6px; min-height: 0; }
-.f-rowc { flex: 1; display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 10px;
+.f-rowc { flex: 1 1 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px;
   padding: 0 12px; border-radius: 10px; background: #161c23; border-left: 5px solid var(--team);
-  font-size: min(5.2cqh, 5cqw); min-height: 0; }
-.f-rowc.near { font-size: min(6.6cqh, 6cqw); }
+  font-size: clamp(.95rem, 5.2cqh, 1.9rem); min-height: 2.1em; }
+.f-rowc.near { font-size: clamp(1.05rem, 6.6cqh, 2.3rem); }
+@container (max-height: 300px) { .f-rowc.far { display: none; } }
 .f-rowc.me { background: #2a1416; box-shadow: inset 0 0 0 2px var(--accent); font-weight: 800; }
 .f-rowc.drs .f-g { color: var(--green); }
 .f-p { color: var(--muted); font-weight: 800; } .f-n { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -310,7 +317,7 @@ canvas { display: block; width: 100%; }
   padding: 10px 14px; margin-bottom: 12px; font-weight: 600; }
 @media (max-width: 900px) {
   .focus { height: auto; grid-template-columns: 1fr 1fr;
-    grid-template-rows: auto 220px 220px 300px 280px 260px auto;
+    grid-template-rows: auto 220px 220px 360px 280px 260px auto;
     grid-template-areas: "flag flag" "pos delta" "map map" "ladder ladder" "car car" "strat strat" "radio radio"; }
   #app.wide { grid-template-columns: minmax(0, 1fr); }
 }
@@ -364,3 +371,6 @@ input.pts { width: 5em; font: inherit; color: var(--text); background: var(--car
 @media (max-width: 900px) { .champ { grid-template-columns: minmax(0, 1fr); } }
 .champ-table th { letter-spacing: .06em; }
 .champ-table td.l { white-space: nowrap; }
+.diag-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(200px, 1fr); gap: 16px; align-items: start; }
+.diag-buttons { display: flex; flex-direction: column; gap: 8px; }
+@media (max-width: 900px) { .diag-grid { grid-template-columns: minmax(0, 1fr); } }

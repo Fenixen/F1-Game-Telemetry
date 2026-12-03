@@ -131,7 +131,8 @@ function boot() {
   });
   radio.setup((q) => send({ t: "query", q }));
   $("#radio-toggle").addEventListener("click", () => $("#radio").classList.toggle("open"));
-  $("#splash-go").addEventListener("click", () => { radio.unlock(); $("#splash").remove(); });
+  // "Nastoupit" always means sound on – even if an earlier visit chose to continue without it
+  $("#splash-go").addEventListener("click", () => { radio.configure({ enabled: true }); radio.unlock(); $("#splash").remove(); });
   $("#splash-mute").addEventListener("click", () => { radio.configure({ enabled: false }); $("#splash").remove(); });
   show(focus);
   connect();

@@ -5,6 +5,7 @@ import * as radio from "../radio.js";
 let host = null, storeRef = null;
 
 function render() {
+  setTimeout(diag, 0);
   const s = radio.settings(), voices = radio.voices();
   const seg = (id, options, current) => `<div class="seg" data-seg="${id}">${options.map(([value, label]) =>
     `<button data-v="${value}" class="${String(value) === String(current) ? "on" : ""}">${label}</button>`).join("")}</div>`;
@@ -35,6 +36,16 @@ function render() {
       <p class="help">Kritické hlášky (vlajky, safety car, box, penalizace, vážné poškození) zazní vždy a okamžitě.
         Ostatní si inženýr nechá na rovinku, aby tě nerušil v zatáčce.</p>
     </div>
+    <div class="card span2"><h3>Diagnostika zvuku <span class="dim">když něco nehraje, pošli mi screenshot téhle karty</span></h3>
+      <div class="diag-grid"><div id="st-diag"></div>
+        <div class="diag-buttons">
+          <button class="btn" id="st-tone">1. Test tónu</button>
+          <button class="btn" id="st-ipad">2. Test hlasu iPadu</button>
+          <button class="btn" id="st-pc">3. Test hlasu z PC</button>
+        </div></div>
+      <p class="help">1. tón = funguje zvuk iPadu vůbec · 2. = hlas iPadu (Zuzana) · 3. = mužský hlas z PC přes rádio.
+        Když nehraje ani tón: zkontroluj hlasitost a tichý režim v Ovládacím centru iPadu.</p>
+    </div>
     <div class="card span2"><h3>Velikost písma</h3>
       <div class="field"><span>Celá aplikace</span>${seg("scale", [[1, "Normální"], [1.15, "Velké"], [1.3, "Větší"], [1.5, "Obří"]],
         prefs.get("uiScale", 1.15))}</div>
@@ -57,6 +68,23 @@ function render() {
   </div>`;
 }
 
+function diag() {
+  const node = host?.querySelector("#st-diag");
+  if (!node) return;
+  const s = radio.settings(), d = s.diag, srv = s.server;
+  const row = (k, v, cls = "") => `<div class="kv"><span>${k}</span><b class="${cls}">${v}</b></div>`;
+  node.innerHTML =
+    row("Hlas inženýra", s.enabled ? "zapnutý" : "VYPNUTÝ", s.enabled ? "green" : "red") +
+    row("Kdo má mluvit", s.source === "pc" ? "PC (mužský hlas)" : "iPad") +
+    row("Hlas z PC", srv.available ? esc(srv.voice) : esc(srv.error || "nedostupný"), srv.available ? "green" : "yellow") +
+    row("Zvuk iPadu (Web Audio)", esc(s.ctxState), s.ctxState === "running" ? "green" : "red") +
+    row("Český hlas iPadu", radio.voices().length ? esc(radio.voices()[0].name) : "nenalezen",
+      radio.voices().length ? "green" : "yellow") +
+    row("Odehráno hlášek", `${d.played} (PC ${d.pc}, iPad ${d.ipad})`) +
+    row("Poslední hláška šla přes", esc(d.lastPath || "—")) +
+    row("Poslední chyba", esc(d.lastError || "žádná"), d.lastError ? "red" : "green");
+}
+
 function mount(root, store) {
   host = root; storeRef = store;
   render();
@@ -70,7 +98,11 @@ function mount(root, store) {
       else radio.configure({ [kind]: Boolean(value) });
       if (kind === "enabled" && value) radio.unlock();
       render();
-    } else if (e.target.id === "st-test") { radio.unlock(); store.send({ t: "query", q: "radio_check" }); }
+    } else if (e.target.id === "st-test" || e.target.id === "st-pc") {
+      radio.unlock(); store.send({ t: "query", q: "radio_check" });
+    } else if (e.target.id === "st-tone") radio.testTone();
+    else if (e.target.id === "st-ipad") radio.testIpadVoice();
+    setTimeout(diag, 300);
   };
   root.onchange = (e) => {
     if (e.target.id === "st-voice") radio.configure({ voiceName: e.target.value });
@@ -82,9 +114,17 @@ function mount(root, store) {
     if (e.target.id === "st-pcpitch") store.send({ t: "tts", pitch: Number(e.target.value) });
   };
   document.addEventListener("voices", onVoices);
+  document.addEventListener("audiodiag", diag);
+  diagTimer = setInterval(diag, 1000);
 }
+let diagTimer = 0;
 const onVoices = () => { if (host?.isConnected) render(); };
-function hide() { document.removeEventListener("voices", onVoices); host.onclick = host.onchange = null; }
+function hide() {
+  document.removeEventListener("voices", onVoices);
+  document.removeEventListener("audiodiag", diag);
+  clearInterval(diagTimer);
+  host.onclick = host.onchange = null;
+}
 function verbosity() { render(); }
 
 export default {

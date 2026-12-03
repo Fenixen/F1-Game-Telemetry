@@ -125,9 +125,10 @@ function ladderRows(s) {
       trend = `<em class="${good ? "green" : "red"}">${closing ? "▼" : "▲"}${(Math.abs(gap - then) / 1000).toFixed(1)}</em>`;
     }
     const near = c.pos === me.pos - 1 || c.pos === me.pos + 1;
+    const far = !near && !c.me;
     const gapText = c.me ? "TY" : gap === null ? "–" : fmtGap(gap).replace(/(\.\d)\d\d$/, "$1");
     const drs = race && !c.me && gap !== null && Math.abs(gap) < 1000 ? " drs" : "";
-    return `<div class="f-rowc${c.me ? " me" : ""}${near ? " near" : ""}${drs}" style="--team:${esc(c.color)}">
+    return `<div class="f-rowc${c.me ? " me" : ""}${near ? " near" : ""}${far ? " far" : ""}${drs}" style="--team:${esc(c.color)}">
       <span class="f-p">P${c.pos}</span><span class="f-n">${esc(c.name)}</span>
       <span class="f-cmp" style="color:${esc(c.cmpColor)}">${esc(c.cmp)}</span>
       <span class="f-g">${gapText}${trend}</span></div>`;

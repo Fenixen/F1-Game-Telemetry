@@ -77,3 +77,53 @@ def test_speech_text_is_phonetic_but_screen_text_is_not():
     assert to_speech("Safety car, safety car. VSC, DRS.") == "Sejfty kár, sejfty kár. vé es cé, dé er es."
     assert to_speech("0:59.533 a 1:23.456") == "59,5 a 1 23,4"
     assert to_speech("Nejvíc ztrácíš v Z3. Z12 dobrá, P10.") == "Nejvíc ztrácíš v zatáčce 3. zatáčka 12 dobrá, pé 10."
+
+
+class FakePowerShell:
+    """Stands in for powershell.exe: answers the line protocol, with a UTF-8 BOM in front like Windows PowerShell."""
+
+    def __init__(self, *args, **kwargs):
+        import queue
+        self.out = queue.Queue()
+        self.out.put("﻿READY\n")
+        self.stdin = self
+        self.stdout = iter(self.out.get, None)
+        self.returncode = None
+
+    def write(self, line):
+        cmd = line.split(" ")[0].strip()
+        if cmd == "VOICES":
+            voices = [{"name": "Microsoft Zuzana", "lang": "cs-CZ", "gender": "Female"},
+                      {"name": "Microsoft Jakub", "lang": "cs-CZ", "gender": "Male"},
+                      {"name": "Microsoft David", "lang": "en-US", "gender": "Male"}]
+            self.out.put("JSON " + json.dumps(voices) + "\n")
+        elif cmd == "VOICE":
+            self.out.put("OK\n")
+        elif cmd == "SAY":
+            import base64
+            self.out.put("WAV " + base64.b64encode(b"RIFF....WAVEfmt ").decode() + "\n")
+
+    def flush(self):
+        pass
+
+    def poll(self):
+        return None
+
+    def kill(self):
+        self.out.put(None)
+
+
+def test_windows_voice_handshake_survives_bom_and_picks_male_czech(tmp_path, monkeypatch):
+    import time
+
+    from race_engineer import tts
+    monkeypatch.setattr(tts.subprocess, "Popen", FakePowerShell)
+    voice = tts.WindowsVoice(tmp_path)
+    for _ in range(100):
+        if voice.available or "není" in voice.error:
+            break
+        time.sleep(0.02)
+    assert voice.available, voice.error
+    assert voice.voice == "Microsoft Jakub"  # male Czech voice preferred over the female one
+    assert voice.synth("Rádio ček").startswith(b"RIFF")
+    assert (tmp_path / "tts_windows.ps1").read_text("utf-8-sig").count("UTF8Encoding $false") == 1

@@ -20,8 +20,20 @@ const state = {
   fx: prefs.get("fx", true),               // team-radio filter on PC audio
   pitch: prefs.get("pitch", 0.85),         // iPad voice: lower = deeper
   server: { available: false, voices: [], voice: "", error: "" },
-  queue: [], speaking: false, audio: null, seen: new Set(), noise: null,
+  queue: [], speaking: false, audio: null, seen: new Set(), noise: null, utter: null,
+  // what actually happened, shown in Settings -> Diagnostika zvuku
+  diag: { played: 0, pc: 0, ipad: 0, lastPath: "", lastError: "", lastText: "" },
 };
+
+function diagError(where, err) {
+  state.diag.lastError = `${where}: ${err?.message || err}`;
+  document.dispatchEvent(new Event("audiodiag"));
+}
+
+/** Resolve after `ms` even if the wrapped promise never settles (iOS can drop audio callbacks). */
+function within(promise, ms, what) {
+  return Promise.race([promise, new Promise((_, fail) => setTimeout(() => fail(new Error(`${what}: vypršel čas`)), ms))]);
+}
 
 export function voices() {
   return synth ? synth.getVoices().filter((v) => v.lang.toLowerCase().startsWith("cs")) : [];
@@ -34,12 +46,22 @@ function pickVoice() {
 /** Must run inside a tap handler: iOS only allows audio after a user gesture. */
 export function unlock() {
   try {
+    // Safari 17+: play even when the device is in silent mode, like a media app
+    if (navigator.audioSession) navigator.audioSession.type = "playback";
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (Ctx && !state.audio) state.audio = new Ctx();
     state.audio?.resume();
     if (synth) synth.speak(new SpeechSynthesisUtterance(" "));
-  } catch { /* no audio available: the feed still works */ }
+  } catch (err) { diagError("odemčení zvuku", err); }
 }
+
+/** iOS suspends ("interrupted") the audio context after a lock screen or app switch; any tap can wake it. */
+function wake() {
+  const ctx = state.audio;
+  if (ctx && ctx.state !== "running") ctx.resume().catch(() => {});
+}
+document.addEventListener("touchend", wake, { passive: true });
+document.addEventListener("click", wake);
 
 // ---------------------------------------------------------------- radio sound
 
@@ -108,7 +130,11 @@ function playBuffer(buffer) {
       beep();
     }
     head.connect(out).connect(ctx.destination);
-    src.onended = () => setTimeout(resolve, state.fx ? 250 : 50);
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    src.onended = () => setTimeout(finish, state.fx ? 250 : 50);
+    // If the context gets suspended mid-call, onended never fires: never block the queue for longer than the audio
+    setTimeout(finish, (buffer.duration + 1.5) * 1000);
     src.start(start);
   });
 }
@@ -126,25 +152,29 @@ function beep() {
 }
 
 async function playServerAudio(msg) {
-  const response = await fetch(msg.audio);
+  const response = await within(fetch(msg.audio), 5000, "stažení zvuku");
   if (!response.ok) throw new Error(`audio ${response.status}`);
   const data = await response.arrayBuffer();
   // Older Safari only has the callback form of decodeAudioData
-  const buffer = await new Promise((ok, fail) => state.audio.decodeAudioData(data, ok, fail));
+  const buffer = await within(new Promise((ok, fail) => state.audio.decodeAudioData(data, ok, fail)), 5000, "dekódování");
   await playBuffer(buffer);
+  state.diag.pc++;
 }
 
 function speakWithIpad(msg) {
   return new Promise((resolve) => {
     if (!synth) { resolve(); return; }
+    if (synth.speaking || synth.pending) synth.cancel();  // iOS sometimes gets stuck "speaking" forever
     const utter = new SpeechSynthesisUtterance(msg.say || msg.text);
+    state.utter = utter;  // keep a reference: Safari drops callbacks of garbage-collected utterances
     const voice = pickVoice();
     if (voice) utter.voice = voice;
     utter.lang = voice ? voice.lang : "cs-CZ";
     utter.rate = state.rate; utter.volume = state.volume; utter.pitch = state.pitch;
     // Safari sometimes never fires onend; the guard keeps the queue moving.
     const guard = setTimeout(resolve, 3000 + (msg.text.length * 110) / state.rate);
-    utter.onend = utter.onerror = () => { clearTimeout(guard); resolve(); };
+    utter.onend = () => { clearTimeout(guard); state.diag.ipad++; resolve(); };
+    utter.onerror = (e) => { clearTimeout(guard); diagError("hlas iPadu", e.error || "chyba"); resolve(); };
     beep();
     setTimeout(() => synth.speak(utter), state.beep ? 170 : 0);
   });
@@ -156,13 +186,26 @@ async function next() {
   const node = document.getElementById(`msg-${msg.id}`);
   state.speaking = true;
   node?.classList.add("speaking");
+  state.diag.lastText = msg.text;
   try {
+    if (state.audio && state.audio.state !== "running") {
+      await within(state.audio.resume(), 400, "probuzení zvuku").catch(() => {});
+    }
     const ctxReady = state.audio && state.audio.state === "running";
-    if (state.source === "pc" && msg.audio && ctxReady) await playServerAudio(msg);
-    else await speakWithIpad(msg);
-  } catch {
+    if (state.source === "pc" && msg.audio && ctxReady) {
+      state.diag.lastPath = "PC hlas";
+      await playServerAudio(msg);
+    } else {
+      state.diag.lastPath = state.source === "pc"
+        ? (msg.audio ? "iPad (zvuk iPadu je uspaný – klepni na obrazovku)" : "iPad (PC hlas nedorazil)") : "iPad";
+      await speakWithIpad(msg);
+    }
+  } catch (err) {
+    diagError("PC hlas", err);
     await speakWithIpad(msg);  // audio failed to load or decode: still say it
   }
+  state.diag.played++;
+  document.dispatchEvent(new Event("audiodiag"));
   state.speaking = false;
   node?.classList.remove("speaking");
   next();
@@ -238,4 +281,19 @@ export function configure(patch) {
   const mute = $("#radio-mute");
   if (mute) mute.textContent = state.enabled ? "🔊" : "🔇";
 }
-export const settings = () => ({ ...state, supported: Boolean(synth) });
+export const settings = () => ({ ...state, supported: Boolean(synth), ctxState: state.audio?.state || "nevytvořený" });
+
+/** Settings -> test buttons. Must be called from a tap. */
+export function testTone() {
+  unlock();
+  const ctx = state.audio;
+  if (!ctx) { diagError("test tónu", "Web Audio není k dispozici"); return; }
+  const prevBeep = state.beep;
+  state.beep = true;
+  ctx.resume().then(() => { beep(); state.beep = prevBeep; document.dispatchEvent(new Event("audiodiag")); })
+    .catch((err) => diagError("test tónu", err));
+}
+export function testIpadVoice() {
+  unlock();
+  speakWithIpad({ text: "Rádio ček. Slyšíš mě?", say: "Rádio ček. Slyšíš mě?" });
+}

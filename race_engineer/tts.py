@@ -28,7 +28,8 @@ _TIMEOUT_S = 15.0
 # Windows PowerShell 5.1 (powershell.exe) can project WinRT types; PowerShell 7 cannot.
 _SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
+# UTF-8 *without* BOM: a BOM in front of the first line would break the READY handshake
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 try {
   Add-Type -AssemblyName System.Runtime.WindowsRuntime
   $null = [Windows.Media.SpeechSynthesis.SpeechSynthesizer, Windows.Media.SpeechSynthesis, ContentType = WindowsRuntime]
@@ -127,7 +128,7 @@ class WindowsVoice(Voice):
                 ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                  "-File", str(script)],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                text=True, encoding="utf-8", bufsize=1, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                text=True, encoding="utf-8-sig", bufsize=1, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             threading.Thread(target=self._pump, daemon=True, name="tts-read").start()
             first = self._lines.get(timeout=30)
             if first != "READY":
@@ -140,17 +141,19 @@ class WindowsVoice(Voice):
             if not self.set_voice((male or czech)[0]["name"]):
                 raise RuntimeError("Hlas nejde vybrat")
             self.available, self.error = True, ""
-            log.info("Hlas inženýra: %s", self.voice)
+            log.info("Hlas inženýra z PC: %s", self.voice)
+            print(f"  Hlas:        {self.voice} (z PC)", flush=True)
         except Exception as exc:  # anything here just means: no PC voice
             self.available = False
             self.error = f"Hlas z PC není k dispozici: {exc}"
             log.warning(self.error)
+            print(f"  Hlas:        mluví iPad – {self.error}", flush=True)
             self.close()
 
     def _pump(self) -> None:
         assert self._proc and self._proc.stdout
         for line in self._proc.stdout:
-            self._lines.put(line.rstrip("\r\n"))
+            self._lines.put(line.rstrip("\r\n").lstrip("\ufeff"))
         self._lines.put(None)
 
     def _ask(self, command: str) -> str:
