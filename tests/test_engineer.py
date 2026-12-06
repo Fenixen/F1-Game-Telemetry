@@ -261,3 +261,35 @@ def test_czech_formatting():
     assert plural(7, "kolo", "kola", "kol") == "7 kol"
     assert fmt_gap(1234) == "1,2 vteřiny" and fmt_gap(1234, False) == "1,2" and fmt_gap(40) == "pár setin"
     assert to_speech("Kolo 1:23.456, 40 %") == "Kolo 1 23,4, 40 procent"
+
+
+def test_qualifying_lap_projection_in_the_last_sector():
+    q = Session(session_type=6)  # Q2: top 10 go through
+    for car, pos in zip(q.laps, (3, 1, 2, 4)):
+        car["position"] = pos
+    q.boot()
+    q.best_lap(0, 81000)
+    q.best_lap(1, 80000)
+    q.best_lap(2, 80500)
+    q.state.reference_trace = lambda: {"ms": 81000}
+    q.state.live_delta_ms = lambda: -1200          # 1.2 s up on the best lap -> 1:19.800
+    q.laps[0] |= {"driver_status": 1, "lap_distance": 3000.0}
+    q.lap_data()
+    q.tick()
+    assert "qproj" not in q.keys()               # sector 1-2: too early to call it
+    q.laps[0]["lap_distance"] = 4300.0             # into the last sector
+    q.lap_data()
+    q.tick()
+    q.tick()
+    calls = [m for m in q.out if m["key"] == "qproj"]
+    assert len(calls) == 1 and "1:19.800" in calls[0]["text"] and ("pole" in calls[0]["text"] or "P1" in calls[0]["text"])
+    assert "pól pozišn" in calls[0]["say"] or "pé 1" in calls[0]["say"]  # read phonetically by the voice
+
+    # next lap, slower than the best: says so, once
+    q.state.live_delta_ms = lambda: 300
+    q.laps[0] |= {"lap_num": 2, "lap_distance": 4300.0}
+    q.lap_data()
+    q.tick(6)
+    q.tick()
+    slower = [m for m in q.out if m["key"] == "qproj"][-1]
+    assert "pomaleji" in slower["text"] and "1:21.300" in slower["text"]

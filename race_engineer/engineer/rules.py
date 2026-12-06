@@ -72,7 +72,8 @@ class Engineer(Radio):
             if s.is_race:
                 checks += [self._check_gaps, self._check_ers, self._check_pit_call]
             else:
-                checks += [self._check_session_clock, self._check_traffic, self._check_balance]
+                checks += [self._check_session_clock, self._check_traffic, self._check_balance,
+                           self._check_quali_projection]
             for check in checks:
                 try:
                     check()
@@ -274,7 +275,7 @@ class Engineer(Radio):
                                             "Máš nejlepší čas ze všech."]))
         elif leader and leader.best_ms and me.best_ms:
             parts.append(f"Na první místo chybí {fmt_gap(me.best_ms - leader.best_ms, False)}.")
-        cutoff = {5: len(s.active_cars()) - 5, 6: 10, 10: len(s.active_cars()) - 5, 11: 10}.get(s.session_type)
+        cutoff = self._cutoff()
         if cutoff and cutoff > 0 and me.best_ms:
             edge = s.car_at(cutoff + 1) if pos <= cutoff else s.car_at(cutoff)
             if edge and edge.best_ms:
@@ -288,6 +289,46 @@ class Engineer(Radio):
         if coaching:
             parts.append(coaching)
         self.say("lap", " ".join(parts), NORMAL, "lap", 5)
+
+    def _cutoff(self) -> int | None:
+        """Last position that goes through in a knockout qualifying part (Q1/SQ1: all but five, Q2/SQ2: top 10)."""
+        s = self.state
+        return {5: len(s.active_cars()) - 5, 6: 10, 10: len(s.active_cars()) - 5, 11: 10}.get(s.session_type)
+
+    def _check_quali_projection(self) -> None:
+        """Start of the last sector on a qualifying lap: what this lap is heading for and where it would put you."""
+        s, me = self.state, self.state.player
+        lap = me.lap
+        if not s.is_quali or lap.get("driver_status") != 1 or lap.get("lap_invalid") or not s.track_length:
+            return
+        s3 = s.session.get("s3_start") or 0.68 * s.track_length
+        # a little into sector 3: the delta has settled, and there is still track left to act on it
+        if lap["lap_distance"] < s3 + 0.15 * (s.track_length - s3):
+            return
+        ref, delta = s.reference_trace(), s.live_delta_ms()
+        if not ref or not ref.get("ms") or delta is None or not self._once(("qproj", lap["lap_num"])):
+            return
+        pred = ref["ms"] + delta
+        others = [c.best_ms for c in s.active_cars() if c is not me and c.best_ms]
+        pos = 1 + sum(1 for best in others if best < pred)
+        t, cutoff = fmt_lap(pred), self._cutoff()
+        improving = not me.best_ms or pred < me.best_ms
+        if improving and pos == 1:
+            text = [f"Jedeš na pole position! {t}, drž to až do cíle!", f"Tohle je kolo na P1, {t}. Nepovol!"]
+        elif improving and cutoff and pos <= cutoff < me.position:
+            text = f"Jedeš na {t}, to by bylo P{pos} a postup. Dotáhni to!"
+        elif improving and pos < me.position:
+            text = [f"Jedeš na {t}, to by bylo P{pos}. Dotáhni to!", f"Odhad {t}, to je P{pos}. Zbytek kola čistě!"]
+        elif improving:
+            text = f"Jedeš na {t}, zlepšení, ale pořád P{pos}. Každá desetina se počítá."
+        else:
+            text = f"Odhad {t}, o {fmt_gap(pred - me.best_ms)} pomaleji než tvoje nejlepší."
+            if cutoff and me.position > cutoff:
+                edge = s.car_at(cutoff)
+                if edge and edge.best_ms:
+                    text += f" Na postup potřebuješ {fmt_lap(edge.best_ms)}."
+        # said right away: waiting for a straight would make it useless in the last sector
+        self.say("qproj", text, NORMAL, "lap", 5, now=True)
 
     def _corner_coaching(self, data: dict) -> str | None:
         """'Most time is lost in Z3: braking 12 m earlier' – after laps that were not a PB."""

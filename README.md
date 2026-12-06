@@ -27,6 +27,8 @@ F1 25 ──UDP 20777──▶ backend (Python, PC) ──WebSocket──▶ iPa
 Inženýr mluví **mužským hlasem z PC** (český hlas Windows „Jakub“) přes **zvuk týmového rádia**; když hlas z PC
 není k dispozici, mluví iPad. Pod safety carem sám spočítá, jestli se vyplatí levná zastávka, a zavolá „box, box“.
 Nekritické hlášky si inženýr nechá na rovinku, kritické (vlajky, SC/VSC, červená, box, penalizace) řekne hned.
+V kvalifikaci na začátku posledního sektoru řekne, na jaký čas jedeš a na kterou pozici by to stačilo
+(„Jedeš na 1:23.4, to by bylo P3. Dotáhni to!“), ve vyřazovacích částech i jestli to stačí na postup.
 Mluví přirozeně a pokaždé trochu jinak; po kvalifikačním kole počká, až hra přepočítá pořadí, a v tréninku řekne,
 ve které zatáčce ztrácíš nejvíc.
 
