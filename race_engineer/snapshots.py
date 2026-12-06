@@ -38,6 +38,8 @@ def fast(state: RaceState) -> dict:
         "gLat": round(state.g_lat, 2), "gLon": round(state.g_lon, 2),
         "pitLim": status["pit_limiter"], "sugGear": state.suggested_gear, "bias": status["front_brake_bias"],
         "engT": tel["engine_temp"], "aero": _aero(state),
+        # rotary switches on the wheel
+        "tc": status["traction_control"], "abs": status["abs"], "diff": state.setup.get("on_throttle"),
     }
 
 

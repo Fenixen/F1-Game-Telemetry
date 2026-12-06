@@ -13,7 +13,7 @@ F1 25 ──UDP 20777──▶ backend (Python, PC) ──WebSocket──▶ iPa
 
 | Obrazovka | Obsah |
 |---|---|
-| **Závod** | hlavní obrazovka na jízdu přes celý displej: pozice, delta se sektory, živá mapa s autem „BOX“ (kde bys vyjel po zastávce), žebříček aut kolem tebe s trendem, pneumatiky, palivo, baterie, plán ze simulátoru, vlajky a poslední hláška rádia |
+| **Závod** | **volant F1**: řadicí LED (zelená–červená–modrá, blikání na limiteru), vlajkové LED, LCD jako ve skutečném autě (rychlostní stupeň, rychlost, delta pruh, pozice, odstupy se zkratkami jezdců, sektory, gumy, ERS, palivo, brzdy, plán zastávky, hláška rádia a výstraha BOX BOX přes celý displej), tlačítka na gripech pro dotazy inženýrovi, svítící DRS/aero a OT, otočné přepínače se skutečnými hodnotami (BBAL, ERS, MIX, DIFF, TC, ABS) |
 | **Kokpit** | pozice, čas kola a živá delta vůči nejlepšímu kolu, sektory, odstupy, rychlost / řazení / pedály, pneumatiky (jádro, povrch, tlak, brzdy, opotřebení), ERS, palivo |
 | **Časomíra** | celé pole: ztráty, intervaly, poslední / nejlepší kolo, sektory (fialová / zelená), pneumatiky, zastávky, penalizace |
 | **Mapa** | mapa trati kreslená z jízdy, pozice všech vozů, žluté vlajky, předpověď počasí |
