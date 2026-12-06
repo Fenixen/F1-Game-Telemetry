@@ -21,6 +21,7 @@ def fast(state: RaceState) -> dict:
     tel, status, lap, damage = me.tel, me.status, me.lap, me.damage
     if not tel or not status or not lap:
         return {}
+    delta, ref = state.live_delta_ms(), state.reference_trace()
     return {
         "spd": tel["speed"], "gear": tel["gear"], "rpm": tel["rpm"], "rev": tel["rev_lights_pct"],
         "thr": round(tel["throttle"], 3), "brk": round(tel["brake"], 3), "steer": round(tel["steer"], 3),
@@ -31,7 +32,9 @@ def fast(state: RaceState) -> dict:
         "tS": tel["tyre_surface_temp"], "tI": tel["tyre_inner_temp"], "bT": tel["brake_temp"],
         "tP": [round(p, 1) for p in tel["tyre_pressure"]],
         "wear": [round(w, 1) for w in damage.get("tyre_wear", [0, 0, 0, 0])],
-        "lapMs": lap["cur_lap_ms"], "delta": state.live_delta_ms(), "dist": round(lap["lap_distance"]),
+        "lapMs": lap["cur_lap_ms"], "delta": delta, "dist": round(lap["lap_distance"]),
+        # predicted time of the lap in progress = reference lap + where we are against it right now
+        "pred": ref["ms"] + delta if delta is not None and ref and ref.get("ms") else None,
         # sector times of the lap in progress (0 until that sector is done)
         "cs": [lap["s1_ms"] + lap["s1_min"] * 60000, lap["s2_ms"] + lap["s2_min"] * 60000],
         "sector": lap["sector"], "invalid": lap["lap_invalid"],

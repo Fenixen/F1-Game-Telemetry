@@ -1,5 +1,5 @@
 // Live cockpit view: what the driver's car is doing right now.
-import { $, clamp, esc, fmtGap, fmtLap, fmtSector, tempColor, tyreBadge, wearColor } from "../util.js";
+import { $, clamp, esc, fmtGap, fmtLap, fmtSector, paintPrediction, tempColor, tyreBadge, wearColor } from "../util.js";
 
 const WHEELS = [["FL", 2], ["FR", 3], ["RL", 0], ["RR", 1]];  // screen order -> index in game arrays
 let el = {};
@@ -17,6 +17,8 @@ function mount(host) {
       <h3>Aktuální kolo <span id="d-invalid" class="red" hidden>NEPLATNÉ</span></h3>
       <div class="laptime"><div class="big-num" id="d-cur">–:––.–</div><div class="delta" id="d-delta"></div></div>
       <div class="sectors" id="d-sectors"></div>
+      <div class="pred-row"><div class="label">Odhad kola</div><div class="mid-num" id="d-pred">–</div>
+        <div class="pred-vs" id="d-predvs"></div></div>
       <div class="lap-pair">
         <div><div class="label">Poslední</div><div class="mid-num" id="d-last">–</div></div>
         <div><div class="label">Nejlepší</div><div class="mid-num" id="d-best">–</div></div>
@@ -86,6 +88,7 @@ function fast(f) {
   if (!f.aero) el.g.textContent = `G ${Math.abs(f.gLat).toFixed(1)} / ${f.gLon.toFixed(1)}`;
   el.rpm.textContent = `${f.rpm} rpm`;
   el.cur.textContent = fmtLap(f.lapMs).slice(0, -2);
+  paintPrediction(f, latestSlow, el.pred, el.predvs);
   el.invalid.hidden = !f.invalid;
   if (f.delta === null) { el.delta.textContent = ""; } else {
     el.delta.textContent = fmtGap(f.delta);
@@ -113,7 +116,10 @@ function fast(f) {
   }
 }
 
+let latestSlow = null;
+
 function slow(s) {
+  latestSlow = s;
   const { player: p, session, purple } = s;
   el.pos.textContent = `P${p.pos}`;
   el.of.textContent = `z ${s.cars.length}${session.isRace ? ` · start P${p.grid}` : ""}`;

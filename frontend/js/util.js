@@ -193,3 +193,28 @@ export function drawTrack(canvas, height, outline, cars, opts = {}) {
     if (c.label !== undefined && size >= 7) { ctx.fillStyle = "#0a0c0f"; ctx.fillText(c.label, x, z + 0.5); }
   }
 }
+
+/**
+ * Predicted time of the lap in progress (reference lap + live delta).
+ * Green when it would beat your best, red when slower; outside races also compared with the fastest lap (P1).
+ */
+export function paintPrediction(f, slow, valueNode, vsNode) {
+  valueNode.classList.remove("green", "red");
+  if (f.pred === null || f.pred === undefined || f.invalid) {
+    valueNode.textContent = f.invalid ? "neplatné" : "–";
+    if (f.invalid) valueNode.classList.add("red");
+    if (vsNode) vsNode.textContent = f.invalid ? "kolo se nepočítá" : "čeká na referenční kolo";
+    return;
+  }
+  const faster = f.delta <= 0;
+  valueNode.textContent = fmtLap(f.pred);
+  valueNode.classList.add(faster ? "green" : "red");
+  if (!vsNode) return;
+  const parts = [`${faster ? "−" : "+"}${(Math.abs(f.delta) / 1000).toFixed(2)} na nejlepší`];
+  const p1 = slow && !slow.session.isRace ? slow.cars[0] : null;
+  if (p1 && !p1.me && p1.best) {
+    const d = f.pred - p1.best;
+    parts.push(`${d <= 0 ? "−" : "+"}${(Math.abs(d) / 1000).toFixed(2)} na P1`);
+  }
+  vsNode.textContent = parts.join(", ");
+}

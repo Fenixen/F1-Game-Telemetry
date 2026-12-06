@@ -107,3 +107,24 @@ def test_corner_detection_and_comparison():
     assert rows and all(isinstance(r["tip"], str) and r["tip"] for r in rows)
     assert analysis.compare_corners(ref, ref, corners, TRACE_BUCKET_M)[0]["loss_ms"] == 0
     assert analysis.corner_name_at(corners, corners[0]["apex_m"]) == "Z1"
+
+
+def test_predicted_lap_time_matches_the_lap_actually_driven():
+    from race_engineer import snapshots
+    state = RaceState()
+    sim = Simulator(laps=6, player_pit_lap=2)
+    predicted = {}
+    while not sim.done:
+        for datagram in sim.step(0.05):
+            state.apply(*parse_packet(datagram))
+        lap = state.player.lap
+        if lap and state.track_length and lap["lap_distance"] > 0.9 * state.track_length:
+            fast = snapshots.fast(state)
+            if fast.get("pred"):
+                predicted[lap["lap_num"]] = fast["pred"]
+    driven = {rec["lap"]: rec["ms"] for rec in state.lap_log}
+    checked = [lap for lap in predicted if lap in driven and lap >= 4]
+    assert checked
+    for lap in checked:
+        # at 90 % of the lap the prediction is within a few tenths of the final time
+        assert abs(predicted[lap] - driven[lap]) < 400, (lap, predicted[lap], driven[lap])

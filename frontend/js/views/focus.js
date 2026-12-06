@@ -1,6 +1,6 @@
 // Race view as a real F1 steering wheel: shift lights, flag LEDs, the LCD a driver reads at 300 km/h,
 // buttons that talk to the engineer and rotary switches showing the car's actual settings.
-import { clamp, esc, fmtClock, fmtGap, fmtLap, fmtSector, tempColor, wearColor } from "../util.js";
+import { clamp, esc, fmtClock, fmtGap, fmtLap, fmtSector, paintPrediction, tempColor, wearColor } from "../util.js";
 import * as radioMod from "../radio.js";
 
 const WHEELS = [["FL", 2], ["FR", 3], ["RL", 0], ["RR", 1]];  // LCD order -> index in game arrays (RL, RR, FL, FR)
@@ -50,6 +50,8 @@ function mount(host, s) {
         <div class="l-time" id="w-time">–:––.–</div>
       </div>
       <div class="l-right">
+        <div class="l-pred"><div class="l-row"><span class="l-lab">ODHAD</span><b id="w-pred">–</b></div>
+          <div class="l-sub" id="w-predvs"></div></div>
         <div class="l-row"><span class="l-lab">LAST</span><b id="w-last">–</b></div>
         <div class="l-row"><span class="l-lab">BEST</span><b id="w-best">–</b></div>
         <div class="l-sectors" id="w-sectors"><i>S1</i><i>S2</i><i>S3</i></div>
@@ -138,6 +140,7 @@ function fast(f) {
   el.spd.textContent = f.spd;
   el.time.textContent = fmtLap(f.lapMs).slice(0, -2);
   el.time.classList.toggle("invalid", Boolean(f.invalid));
+  paintPrediction(f, latest, el.pred, el.predvs);
 
   // Delta bar: centre = reference lap, left/green = gaining, right/red = losing (full scale ±1 s)
   if (f.delta === null) {

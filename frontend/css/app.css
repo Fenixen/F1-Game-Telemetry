@@ -479,3 +479,23 @@ input.pts { width: 5em; font: inherit; color: var(--text); background: var(--car
   .l-msg { font-size: 2.9cqw; } .l-status { font-size: 2.5cqw; padding: 1.1cqw 2.1cqw; }
   .l-alert b { font-size: 18cqw; } .l-alert span { font-size: 8cqw; }
 }
+
+/* predicted lap time */
+.pred-vs { font-size: .82rem; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.l-pred b { font-size: 8.5cqh; }
+.l-pred b.green { color: var(--led-g); } .l-pred b.red { color: var(--led-r); }
+.l-pred .l-sub { text-align: right; }
+.l-right .l-row:not(.l-pred .l-row) b { font-size: 6.5cqh; }
+@media (max-width: 900px) { .l-pred b { font-size: 6cqw; } }
+.l-right { overflow: hidden; }
+.l-pred b { font-size: 7.6cqh; }
+.l-right .l-row:not(.l-pred .l-row) b { font-size: 5.8cqh; }
+.l-right .l-sectors i { font-size: clamp(.7rem, 3.4cqh, 1.25rem); padding: .5cqh 0; }
+/* shorter LCDs (11" iPad): drop the secondary lines, keep every number */
+@container (max-height: 600px) {
+  #w-plansub { display: none; }
+  .l-pred .l-sub { font-size: 2.6cqh; }
+}
+.pred-row { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding: 8px 12px;
+  background: var(--card2); border-radius: 12px; }
+.pred-row .mid-num { font-size: 2rem; }
